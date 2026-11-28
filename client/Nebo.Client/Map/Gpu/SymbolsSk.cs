@@ -114,10 +114,13 @@ public sealed class SymbolsSk : MapLayer
             // Package members in their package's colour, the tag ("P1") left of the symbol.
             var package = identity == Identity.Friendly ? AppState.Packages.PackageOf(u.Id) : null;
             var ink = Ink.WithOpacity(package is null ? SkPalette.For(identity) : PackageColors.Sk(package.Number), fresh);
-            // A pilot a controller has: drawn in that controller's colour; while a handoff of him
-            // waits for an answer it blinks with white.
+            // A pilot a controller has: drawn in that controller's colour unless he is in a package
+            // (the package's colour wins); while a handoff of him waits for an answer it blinks with white.
             if (identity == Identity.Friendly && FlightDesk.OwnerColor(u.Id, Owners) is { } oc)
-                ink = Ink.WithOpacity(FlightDesk.HandoffBlinkOff(u.Id) ? SKColors.White : new SKColor(oc.R, oc.G, oc.B), fresh);
+            {
+                if (FlightDesk.HandoffBlinkOff(u.Id)) ink = Ink.WithOpacity(SKColors.White, fresh);
+                else if (package is null) ink = Ink.WithOpacity(new SKColor(oc.R, oc.G, oc.B), fresh);
+            }
             var halo = Ink.WithOpacity(Halo, fresh);
             var pen = Ink.Stroke(ink, SymbolWidth);
             switch (kind)
@@ -131,22 +134,16 @@ public sealed class SymbolsSk : MapLayer
                     air.Add((t, p, ink, halo));
                     break;
                 case SymbolKind.Ship:
-                    Shape(canvas, identity, p, pen, null);
-                    using (var hull = new SKPath())
-                    {
-                        hull.MoveTo(p.X - 12, p.Y + 9);
-                        hull.QuadTo(p.X, p.Y + 20, p.X + 12, p.Y + 9);
-                        canvas.DrawPath(hull, pen);
-                    }
+                    // MIL-STD-2525 unit symbols, frame only (Mil2525): the class icon inside.
+                    Mil2525.Draw(canvas, kind, u.Cls, identity, p, ink, halo, SymbolWidth);
                     if (u.Emitter) EmitterArcs(canvas, p, ink);
-                    CenteredBlock(canvas, u, Symbology.DataBlock(u, Settings.Labels), p.X, p.Y + 20, ink, halo);
+                    CenteredBlock(canvas, u, Symbology.DataBlock(u, Settings.Labels), p.X, p.Y + Mil2525.HalfHeight + 3, ink, halo);
                     break;
                 default:
-                    Shape(canvas, identity, p, pen, ink);
-                    canvas.DrawLine(p.X - 10, p.Y + 11, p.X + 10, p.Y + 11, pen);
+                    Mil2525.Draw(canvas, kind, u.Cls, identity, p, ink, halo, SymbolWidth);
                     if (u.Emitter) EmitterArcs(canvas, p, ink);
                     if (view.UnitsPerDip <= GroundLabelMaxUnitsPerDip)
-                        CenteredBlock(canvas, u, Symbology.DataBlock(u, Settings.Labels), p.X, p.Y + 14, ink, halo);
+                        CenteredBlock(canvas, u, Symbology.DataBlock(u, Settings.Labels), p.X, p.Y + Mil2525.HalfHeight + 3, ink, halo);
                     break;
             }
             if (u.Id == store.SelectedId) canvas.DrawCircle(p, SelectionRadius, SelectionPen.Paint());
@@ -420,7 +417,8 @@ public sealed class SymbolsSk : MapLayer
     private static void EmitterArcs(SKCanvas canvas, SKPoint p, SKColor ink)
     {
         var thin = Ink.Stroke(ink, ThinWidth);
-        foreach (var r in new[] { 11f, 16f })
+        // Clear of the 2525 frame (about 11 DIPs half-width at the default scale).
+        foreach (var r in new[] { Mil2525.HalfHeight + 5, Mil2525.HalfHeight + 10 })
         {
             // Arc right of the symbol from (0.66r, −0.75r) to (0.66r, +0.75r) on a circle of radius r.
             var start = MathF.Atan2(-0.75f, 0.66f) * 180 / MathF.PI;

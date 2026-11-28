@@ -22,6 +22,7 @@ public sealed class WorkspaceView : ContentControl
     public const string TargetsId = "targets";
     public const string ChatId = "chat";
     public const string DtcId = "dtc";
+    public const string EventId = "event";
     private const string MapPrefix = "map:";
 
     public static readonly List<WorkspaceView> All = [];
@@ -35,7 +36,8 @@ public sealed class WorkspaceView : ContentControl
     public DockingManager Dock { get; } = new();
     public bool IsAtc => Preset == MainWindow.AtcPreset;
     public bool IsDtc => Preset == MainWindow.DtcPreset;
-    public string Title => Preset;
+    /// <summary>The tab's name: the DTC preset shows as "Event" (its id stays, for saved layouts).</summary>
+    public string Title => IsDtc ? "Event" : Preset;
 
     /// <summary>Where it stands when detached (null: a tab of the main window).</summary>
     public WorkspaceWindow? DetachedWindow { get; set; }
@@ -94,6 +96,7 @@ public sealed class WorkspaceView : ContentControl
                 if (Dock.Layout.Descendents().OfType<LayoutContent>().Any())
                 {
                     if (!IsAtc && !IsDtc) FitGciLayout();
+                    if (IsDtc) FitEventLayout();
                     OneMap();
                     return;
                 }
@@ -119,6 +122,7 @@ public sealed class WorkspaceView : ContentControl
         TargetsId => new TargetsPanel(),
         ChatId => new ChatPanel(),
         DtcId => new DtcPanel(),
+        EventId => new EventPanel(),
         AtcViewPanel.Diagram or AtcViewPanel.Approach or AtcViewPanel.Carrier or AtcViewPanel.Lso => new AtcViewPanel(contentId),
         not null when contentId.StartsWith(MapPrefix) => new MapPanel(contentId) { WorkspacePreset = Preset },
         _ => null,
@@ -137,6 +141,17 @@ public sealed class WorkspaceView : ContentControl
         else docs[0].CanClose = false;
     }
 
+    /// <summary>A layout saved before the Event panel existed gains it, in front of the DTC editor.</summary>
+    private void FitEventLayout()
+    {
+        if (Dock.Layout.Descendents().OfType<LayoutAnchorable>().Any(a => a.ContentId == EventId)) return;
+        var pane = Dock.Layout.Descendents().OfType<LayoutAnchorablePane>().FirstOrDefault(p => p.Children.Any(c => c.ContentId == DtcId))
+                   ?? Dock.Layout.Descendents().OfType<LayoutAnchorablePane>().FirstOrDefault();
+        if (pane is null) return;
+        pane.Children.Insert(0, Anchorable(EventId, "Event"));
+        pane.SelectedContentIndex = 0;
+    }
+
     /// <summary>GCI workspaces need no ATC tab, but the airfield list for the SRS position, which
     /// the SRS tab has: a saved layout loses its ATC tab and gains SRS if missing.</summary>
     private void FitGciLayout()
@@ -153,9 +168,12 @@ public sealed class WorkspaceView : ContentControl
     {
         if (IsDtc)
         {
-            // DTC: the map (waypoints, routes) with the cartridge editor beside it.
+            // Event: the map (the mission's plan, the cartridge's waypoints) with the Event panel
+            // and the cartridge editor beside it, Event in front.
             var dtcMap = new LayoutDocumentPaneGroup(new LayoutDocumentPane(MapDocument(null, 1)));
-            var editor = new LayoutAnchorablePane(Anchorable(DtcId, "DTC")) { DockWidth = new GridLength(520) };
+            var editor = new LayoutAnchorablePane(Anchorable(EventId, "Event")) { DockWidth = new GridLength(520) };
+            editor.Children.Add(Anchorable(DtcId, "DTC"));
+            editor.SelectedContentIndex = 0;
             Dock.Layout = new LayoutRoot { RootPanel = new LayoutPanel(dtcMap) };
             Dock.Layout.RootPanel.Children.Add(editor);
             return;

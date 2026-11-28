@@ -40,8 +40,8 @@
                         IsEnabled="False" Click="Info_Click" ToolTip="Send this airfield's information to a player (on-screen text)"/>
                 <Button DockPanel.Dock="Right" x:Name="AtisButton" Content="ATIS…" Padding="8,0" Margin="8,0,0,0"
                         IsEnabled="False" Click="Atis_Click" ToolTip="Send this airfield's ATIS to a player (on-screen text)"/>
-                <Button DockPanel.Dock="Right" x:Name="AtcChannelButton" Content="Set CH6" Padding="8,0" Margin="4,0,0,0" FontWeight="SemiBold"
-                        IsEnabled="False" Click="AtcChannel_Click" ToolTip="Tune your SRS channel 6 (ATC) to this frequency"/>
+                <Button DockPanel.Dock="Right" x:Name="AtcChannelButton" Content="Set CH5" Padding="8,0" Margin="4,0,0,0" FontWeight="SemiBold"
+                        IsEnabled="False" Click="AtcChannel_Click" ToolTip="Tune your SRS channel 5 (ATC) to this frequency"/>
                 <ComboBox DockPanel.Dock="Right" x:Name="AtcChannelBox" Width="150" Margin="8,0,0,0" IsEnabled="False"
                           ToolTip="This airfield's tower frequencies (or the carrier's radio)"/>
                 <TextBlock x:Name="FieldText" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
@@ -65,6 +65,7 @@
                 <TabItem Header="Carrier" x:Name="CarrierTab" Visibility="Collapsed">
                     <DockPanel>
                         <panels:CarrierLightsBar x:Name="CarrierLights" DockPanel.Dock="Top"/>
+                        <panels:CarrierStackPanel x:Name="CarrierStackList" DockPanel.Dock="Right" Width="330"/>
                         <airfields:CarrierView x:Name="CarrierView"/>
                     </DockPanel>
                 </TabItem>

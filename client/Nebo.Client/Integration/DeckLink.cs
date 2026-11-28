@@ -134,13 +134,15 @@ public static class DeckLink
         var channels = new JsonArray();
         for (int ch = 1; ch <= ChannelPlan.Count; ch++)
         {
-            var package = ChannelPlan.PackageOf(ch);
+            var package = AppState.Channels.PackageOf(ch);
+            var atc = AppState.Channels.IsAtc(ch);
+            var fm = SrsChannels.IsFm(ch);
             channels.Add(new JsonObject
             {
                 ["ch"] = ch,
                 ["mhz"] = SrsChannels.Mhz(ch),
-                ["role"] = package > 0 ? $"P{package}" : ChannelPlan.IsAtc(ch) ? "ATC" : SrsChannels.RadioName(ch) ?? "",
-                ["color"] = package > 0 ? Hex(PackageColors.Sk(package)) : ChannelPlan.IsAtc(ch) ? "#4CB864" : null,
+                ["role"] = package > 0 ? $"P{package}" : atc ? "ATC" : fm ? "FM" : SrsChannels.RadioName(ch) ?? "",
+                ["color"] = package > 0 ? Hex(PackageColors.Sk(package)) : atc ? "#4CB864" : fm ? "#D9A03A" : null,
                 ["selected"] = SrsChannels.Transmitting == ch,
                 ["sending"] = SrsChannels.SendingNow == ch,
             });

@@ -51,13 +51,44 @@ public sealed class SrsSettings
     public int CommandPort { get; set; } = 9040;
 
     /// <summary>The controller's channels 1–10 as NEBO last set them, MHz (index 0 = channel 1;
-    /// 7–10 are the packages' and kept with them).</summary>
+    /// a package's channel keeps its frequency with the package).</summary>
     public double?[] Channels { get; set; } = new double?[Core.ChannelPlan.Count];
+    /// <summary>What each channel is for (index 0 = channel 1): "" free, "ATC", "P1"…"P6"
+    /// (<see cref="Core.ChannelPlan"/>). Null: all free.</summary>
+    public string?[]? ChannelRoles { get; set; }
     /// <summary>The channel NEBO last made the transmitting one.</summary>
     public int? Transmit { get; set; }
     /// <summary>The controller's default channels 1–10 (SRS tab → Save as default), MHz: tuned into
     /// the SRS app whenever it connects. Null: none saved (the app's own presets stay).</summary>
     public double?[]? DefaultChannels { get; set; }
+    /// <summary>The channel plan the channels above were saved under: 0 = the old one (ATC 4–6,
+    /// packages 7–10), 2 = ATC 4–5, packages 6, 7, 9, 10, guard 8, 3 = picked per channel
+    /// (<see cref="ChannelRoles"/>).</summary>
+    public int ChannelPlanVersion { get; set; }
+
+    /// <summary>Moves channels saved under the old plan to the current one: package defaults go
+    /// to their new channels, the old third ATC channel (6) is dropped, guard keeps none.</summary>
+    public void MigrateChannelPlan()
+    {
+        if (ChannelPlanVersion >= 2) return;
+        if (Channels.Length >= 10)
+            for (var i = 5; i < 10; i++) Channels[i] = null;
+        if (DefaultChannels is { Length: >= 10 } d)
+            DefaultChannels = [d[0], d[1], d[2], d[3], d[4], d[6], d[7], null, d[8], d[9]];
+        Transmit = Transmit switch { 6 => 5, 7 => 6, 8 => 7, var t => t };
+        ChannelPlanVersion = 2;
+    }
+
+    /// <summary>From the fixed plan to roles picked per channel: every channel starts free (the
+    /// controller assigns ATC and packages in the SRS tab); frequencies stay.</summary>
+    public void MigrateToRoles()
+    {
+        if (ChannelPlanVersion >= 3) return;
+        MigrateChannelPlan();
+        ChannelRoles = null;
+        ChannelPlanVersion = 3;
+    }
+
     /// <summary>Start the SRS client app on connecting to a NEBO server when it is not running.</summary>
     public bool StartClient { get; set; } = true;
     /// <summary>Log the SRS app into External AWACS Mode by driving its window (SrsAutoConnect).</summary>
@@ -162,6 +193,10 @@ public sealed class PackageSettings
 {
     public string? Name { get; set; }
     public double? Mhz { get; set; }
+    /// <summary>"#RRGGBB" from the package palette; null: the package's default.</summary>
+    public string? Color { get; set; }
+    /// <summary>Draw the open event's routes of this package on the live maps (null: yes).</summary>
+    public bool? ShowRoute { get; set; }
 }
 
 /// <summary>Per map window settings, keyed by the window's layout ContentId.</summary>
@@ -190,6 +225,8 @@ public sealed class MapSettings
     public bool ShowAirfields { get; set; } = true;
     /// <summary>The DTC tab's plan (the open jet's cartridge) on this map, read-only.</summary>
     public bool ShowDtc { get; set; }
+    /// <summary>The Event tab's plan (routes, zones, flight names) on this map.</summary>
+    public bool ShowEvent { get; set; }
     /// <summary>Airport-diagram pictures under the live airfield data, when a folder is set.</summary>
     public bool ShowDiagrams { get; set; } = true;
     /// <summary>MGRS grid on the DCS Map base map.</summary>
@@ -221,6 +258,11 @@ public sealed class AppSettings
     /// <summary>Saved servers (Connect dialog), and the name of the one used last.</summary>
     public List<ServerProfile> Servers { get; set; } = [];
     public string? LastServer { get; set; }
+    /// <summary>Event tab: the folder of the last event file or mission opened or saved.</summary>
+    public string? EventFolder { get; set; }
+    /// <summary>Event tab: the packages a controller put an event file's flights in, by the file's
+    /// full path (lower case), then by group id; 0 = none. The event file itself is never changed.</summary>
+    public Dictionary<string, Dictionary<string, int>> EventPackages { get; set; } = [];
     /// <summary>Hold this key for the cursor's bullseye call (a WPF Key name: "B", "Space", "LeftShift"…).</summary>
     public string BullseyeKey { get; set; } = "B";
     /// <summary>Press this key over a map for the RWR scope of the selected (or pointed-at) own
@@ -316,13 +358,20 @@ public sealed class AppSettings
         try
         {
             if (File.Exists(SettingsPath))
-                return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(SettingsPath), Json) ?? new();
+            {
+                var loaded = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(SettingsPath), Json) ?? new();
+                loaded.Srs.MigrateToRoles();
+                return loaded;
+            }
         }
         catch (Exception)
         {
             // A broken settings file must not stop the client starting; fall back to defaults.
         }
-        return new();
+        // Fresh settings are on the current channel plan: nothing to migrate when next loaded.
+        var fresh = new AppSettings();
+        fresh.Srs.ChannelPlanVersion = 3;
+        return fresh;
     }
 
     public void Save()

@@ -28,7 +28,7 @@ public sealed class TheatreSk : MapLayer
     public override void Draw(SKCanvas canvas, in MapFrame frame)
     {
         var view = frame.View;
-        if (AppState.Store.Theatre is not { } theatre) return;
+        if (frame.Theatre is not { } theatre) return;
         if (!ReferenceEquals(theatre, _theatre))
         {
             _theatre = theatre;

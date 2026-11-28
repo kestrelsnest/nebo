@@ -4,6 +4,78 @@ NEBO ATC/GCI by Kestrel's Nest Community, formerly Overseer and Eagle's Nest (co
 Newest first. Dates are commit dates. "DLL" is the server module (`nebo.dll`, before 0.16.0
 `dcb.dll`), whose version goes up together with the protocol.
 
+## 0.19.0 — 2026-11-28
+**Event tab (was the DTC tab): a mission trimmed into an event map for ATC/GCI**
+- **Open mission** reads a `.miz`: theatre, date and start, every group of every side with its
+  routes, trigger zones and kneeboard pages. The Event map draws the mission's own theatre from
+  NEBO's cache, offline or whatever the server runs (a theatre is cached once a server sent it).
+- The Event map is clean: no live layers. Lists per side: flights, SAM / AAA, ground, ships,
+  statics and zones, folding; a tick per group or a whole section. Objects start unticked,
+  flights ticked. SAM and AAA sites get their threat ring (the threat-range table now also knows
+  SA-5, MANPADS, the ZU-23 family, KS-19, S-60, Vulcan, Gepard, Avenger, Chaparral, Linebacker
+  and SAM radars).
+- Select on the map or in the lists (click, Ctrl+click, Ctrl+drag box); Del hides. Draw zones of
+  your own (circle or polygon), move and reshape them, six colours. Put flights into packages.
+  Ctrl+Z undoes.
+- **Save** makes a `.nebo-event` file with only what is ticked; the event's controllers open it
+  read-only. The Event filter on live maps draws the open event.
+
+**Event tab: event file polish, kneeboard viewer, packages for the event's controllers**
+- **Save** writes the event file again without asking, **Save as…** asks for a name; the last
+  folder is remembered. A "●" before the title marks unsaved changes; opening another mission or
+  event, or closing, asks to save first.
+- The event file keeps who saved it (callsign) and when; the controller sees "event file from X,
+  saved <date>".
+- **Kneeboards**: the mission's kneeboard pages by folder; a click opens a viewer (previous /
+  next with ◀ ▶ or the arrow keys, wheel zoom, drag to pan, Fit, Esc closes).
+- Every flight row has a package picker (P1–P6 in the package colours). A controller can put the
+  flights of an event file they received into their own packages; the picks are kept per file in
+  NEBO, the file is not changed, and the mission maker's packages are where it starts.
+- Live maps with the Event filter: zones, SAM rings and objects always; a flight's route only
+  when it is in a package whose **Route ●** switch (Packages panel) is on, in the package colour.
+  Nothing is drawn when the event is on another theatre than the server's.
+
+**SRS tab: you pick what each channel is for; six packages with their own colours**
+- No channel is fixed to a job any more. Each channel in the SRS tab has a picker: Free, ATC or
+  one package (P1–P6). Picking up a pilot and the ATC tab's tower button use the ATC channels
+  (none picked: NEBO says so and tunes nothing). A package has one channel at most: giving it
+  another moves it; a channel leaving a package keeps the package's frequency.
+- FM-only radios (SRS's "VHF FM", 30–76 MHz; CH3 and CH8 in SRS's default list) are tagged FM,
+  read from the SRS app (or its installed awacs-radios.json); they cannot be ATC (towers are AM).
+  The old "guard on CH8" label is gone: CH8 is an FM radio in SRS's own list.
+- Every channel starts free on the first start of this version (frequencies stay); assign ATC
+  and packages once in the SRS tab.
+- Six packages instead of four. Each package's colour is picked from a palette of 12 in the
+  Packages panel and kept; on every map a package's colour wins over the colour of the
+  controller who has the pilot (a handoff still blinks white).
+- Stream Deck channel keys: role badge ATC, P1–P6 or FM.
+- The Event tab's packages go up to P6 too.
+
+**Carrier view: stack by group and comms checklist**
+- The carrier view draws only inbound aircraft (those in the carrier's runway queue); helicopters
+  and others nearby no longer clutter it. The beacons block is gone (the line above the tabs has
+  them) and the deck fits one header line, so the plan is wider.
+- The marshal stack is a panel beside the plan, one entry per package or DCS group, each with
+  one slot (angels, DME, push time).
+- Packages panel: **Inbound ▸** puts a whole package into the stack of the carrier the ATC tab
+  shows.
+- Each group has the case's standard calls filled in, a tick per call and Complete. The calls
+  are in `carrier-calls.txt` (Edit calls…), editable.
+- Aircraft on the carrier view have short speed vectors and their speed in the label; aircraft
+  within 150 m of one another share one label block.
+- The LSO view and the pass log leave helicopters out (the plane guard astern was picked as the
+  aircraft in the groove).
+
+**Military symbols for ground units and ships**
+- Ground units and ships are drawn as MIL-STD-2525 / APP-6 unit symbols, frame only: the frame
+  gives identity (hostile diamond, friendly rectangle or circle at sea, unknown quatrefoil,
+  submarines the lower half), the icon the class: long, medium and short range SAM, AAA, MANPADS,
+  EWR, tank, IFV/APC, artillery, rocket artillery, SSM, infantry, logistics; carrier, cruiser,
+  destroyer, frigate, patrol, amphibious, cargo, submarine. Air tracks are unchanged.
+- The class comes from the server (0.19.0, `cls` from the units' DCS attributes): own units
+  always, enemy contacts once identified. Older servers: empty frames.
+- Symbol geometry ported from milsymbol (MIT). Size: `symbols.mil.scale` in the map style.
+
 ## 0.18.0 — 2026-11-16
 **The server part leaves this repository**
 - The DCS server part (`nebo.dll`, the hook and scripts) is now separate and private, under its

@@ -63,6 +63,7 @@ public sealed class ConnectionManager(PictureStore store, Dispatcher dispatcher)
                         });
                         break;
                     case Theatre theatre:
+                        Event.TheatreCache.Save(theatre);  // the Event tab draws missions offline from it
                         await dispatcher.InvokeAsync(() => store.SetTheatre(theatre));
                         break;
                     case AirfieldsMessage airfields:

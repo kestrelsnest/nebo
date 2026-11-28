@@ -12,7 +12,7 @@
                 <TextBlock x:Name="PositionText" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
             </DockPanel>
 
-            <GroupBox Padding="6" Margin="0,8,0,0" Header="Your channels (6 ATC, 7–10 packages)">
+            <GroupBox Padding="6" Margin="0,8,0,0" Header="Your channels: pick what each one is for">
                 <StackPanel>
                     <StackPanel x:Name="ChannelRows"/>
                     <DockPanel Margin="0,6,0,0">

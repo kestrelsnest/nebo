@@ -30,7 +30,8 @@
     "vectorSeconds": 60,
     "selection": { "radius": 15, "width": 1.2, "dash": [2.4, 2.4] },
     "label": { "font": "mono", "size": 11, "lineHeight": 12.5 },
-    "groundLabelsMaxMetersPerDip": 60
+    "groundLabelsMaxMetersPerDip": 60,
+    "mil": { "scale": 0.15 }
   },
   "missiles": { "size": 5, "trailWidth": 1, "trailAlpha": 0.55, "vectorSeconds": 8, "label": { "font": "mono", "size": 9 }, "targetLine": { "width": 0.8, "dash": [3, 3] } },
   "srs": { "talk": "#FFB020", "ringWidth": 2 },

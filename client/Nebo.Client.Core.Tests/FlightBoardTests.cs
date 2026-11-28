@@ -102,11 +102,15 @@ public class FlightBoardTests
     [Fact]
     public void Atc_channel_reuses_the_tuned_one_then_an_empty_one_then_the_oldest()
     {
-        var tuned = new Dictionary<int, double?> { [4] = 251.0, [5] = 260.0, [6] = null };
-        Assert.Equal(5, ChannelPlan.ChooseAtc(c => tuned[c], 260.0, new Dictionary<int, DateTime>()));
-        Assert.Equal(6, ChannelPlan.ChooseAtc(c => tuned[c], 122.1, new Dictionary<int, DateTime>()));
-        tuned[6] = 118.0;
-        var used = new Dictionary<int, DateTime> { [4] = new(2026, 1, 1, 10, 0, 0), [5] = new(2026, 1, 1, 9, 0, 0), [6] = new(2026, 1, 1, 11, 0, 0) };
-        Assert.Equal(5, ChannelPlan.ChooseAtc(c => tuned[c], 122.1, used));
+        var plan = new ChannelPlan();
+        Assert.Null(plan.ChooseAtc(_ => null, 251.0, new Dictionary<int, DateTime>()));  // no ATC channel picked
+        plan.SetRole(4, ChannelPlan.Atc);
+        plan.SetRole(5, ChannelPlan.Atc);
+        var tuned = new Dictionary<int, double?> { [4] = 251.0, [5] = null };
+        Assert.Equal(4, plan.ChooseAtc(c => tuned[c], 251.0, new Dictionary<int, DateTime>()));
+        Assert.Equal(5, plan.ChooseAtc(c => tuned[c], 122.1, new Dictionary<int, DateTime>()));
+        tuned[5] = 118.0;
+        var used = new Dictionary<int, DateTime> { [4] = new(2026, 1, 1, 10, 0, 0), [5] = new(2026, 1, 1, 9, 0, 0) };
+        Assert.Equal(5, plan.ChooseAtc(c => tuned[c], 122.1, used));
     }
 }

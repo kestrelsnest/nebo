@@ -11,7 +11,9 @@ using SkiaSharp.Views.WPF;
 namespace Nebo.Client.Map.Gpu;
 
 /// <summary>What a layer draws for: the view (DIPs) and the device pixels per DIP.</summary>
-public readonly record struct MapFrame(MapView View, float PixelsPerDip);
+/// <summary>One frame: the view, the scale, and the ground it is drawn on (theatre and terrain
+/// grid: the server's, or the Event tab's mission theatre kept from an earlier connection).</summary>
+public readonly record struct MapFrame(MapView View, float PixelsPerDip, Nebo.Client.Core.Theatre? Theatre = null, Nebo.Client.Core.TerrainGrid? Terrain = null);
 
 /// <summary>One map layer drawn with Skia into the map's surface, bottom-up.</summary>
 public abstract class MapLayer
@@ -65,6 +67,9 @@ public sealed class MapSurface : Decorator
 
     public MapNavigator Navigator { get; } = new();
     public IReadOnlyList<MapLayer> Layers => _layers;
+
+    /// <summary>The theatre and terrain this map's base layers draw on; null: the server's.</summary>
+    public Func<(Nebo.Client.Core.Theatre? Theatre, Nebo.Client.Core.TerrainGrid? Terrain)>? Ground { get; set; }
     private readonly List<MapLayer> _layers = [];
     public SKColor BackColor { get; set; } = new(0x0A, 0x14, 0x1C);
     public bool UsesGpu { get; }
@@ -313,7 +318,8 @@ public sealed class MapSurface : Decorator
         canvas.Clear(BackColor);
         _frameLayers.Clear();
         if (!Navigator.IsValid) return;
-        var frame = new MapFrame(Navigator.View, scale);
+        var (theatre, terrain) = Ground?.Invoke() ?? (AppState.Store.Theatre, AppState.Store.Terrain);
+        var frame = new MapFrame(Navigator.View, scale, theatre, terrain);
         canvas.Save();
         canvas.Scale(scale);
         foreach (var layer in _layers)

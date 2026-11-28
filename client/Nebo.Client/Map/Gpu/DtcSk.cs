@@ -29,7 +29,8 @@ public sealed class DtcSk : MapLayer
     {
         _drawn.Clear();
         var view = frame.View;
-        if (AppState.Store.Theatre is not { } theatre) return;
+        // The cartridge is in the server's theatre: not drawn on an Event map of another one.
+        if (AppState.Store.Theatre is not { } theatre || frame.Theatre != theatre) return;
         var s = DtcSession.Instance;
         _jdamDrawn.Clear();
         if (s.IsTomcat)

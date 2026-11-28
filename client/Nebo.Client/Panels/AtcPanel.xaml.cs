@@ -215,6 +215,7 @@ public partial class AtcPanel : UserControl
         if (carrier.Radio is { } radio) parts.Add($"radio {radio:0.000}");
         FieldText.Text = string.Join(" · ", parts);
         CarrierView.Show(carrier.Id);
+        CarrierStackList.Show(carrier.Id);
         CarrierLights.CarrierId = carrier.Id;
         Lso.Show(carrier.Id);
         AtisButton.IsEnabled = InfoButton.IsEnabled = false;
@@ -251,7 +252,9 @@ public partial class AtcPanel : UserControl
 
     private void AtcChannel_Click(object sender, RoutedEventArgs e)
     {
-        if (AtcChannelBox.SelectedItem is ComboBoxItem { Tag: double mhz }) Srs.SrsChannels.Set(ChannelPlan.Atc, mhz);
+        if (AtcChannelBox.SelectedItem is not ComboBoxItem { Tag: double mhz }) return;
+        if (AppState.Channels.ChooseAtc(Srs.SrsChannels.Mhz, mhz, new Dictionary<int, DateTime>()) is { } ch) Srs.SrsChannels.Set(ch, mhz);
+        else MessageTray.Info("No ATC channel", "Give a channel the ATC role in the SRS tab");
     }
 
     private void OpenSend(bool atis)

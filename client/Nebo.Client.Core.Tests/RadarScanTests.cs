@@ -16,6 +16,15 @@ public class RadarScanTests
     }
 
     [Fact]
+    public void Symbol_class_is_read_and_absent_on_older_servers()
+    {
+        var sam = JsonSerializer.Deserialize<Unit>("""{"id":6,"category":"ground","cls":"sam_lr","coalition":"red","detected":true}""")!;
+        var old = JsonSerializer.Deserialize<Unit>("""{"id":7,"category":"ship","coalition":"red","detected":true}""")!;
+        Assert.Equal("sam_lr", sam.Cls);
+        Assert.Null(old.Cls);
+    }
+
+    [Fact]
     public void Fresh_plot_shows_no_age() =>
         Assert.Equal("250  450 M0.75", Symbology.DataBlock(Contact(10), LabelLevel.Full)[1]);
 

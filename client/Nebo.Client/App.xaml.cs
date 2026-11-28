@@ -9,6 +9,11 @@ public partial class App : Application
 {
     protected override void OnStartup(StartupEventArgs e)
     {
+        if (Dev.MilSheet.TryRun(e.Args))
+        {
+            Shutdown();
+            return;
+        }
         AppPaths.MigrateFromDcb();  // before anything reads settings
         AppLog.Start();
         // Crashes go to nebo.log with their stack; what happens next is unchanged.

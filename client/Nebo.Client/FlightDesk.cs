@@ -407,7 +407,7 @@ public static class FlightDesk
 
     // ---- Actions ------------------------------------------------------------------------------
 
-    /// <summary>Picks up a pilot: claims him, tunes an ATC channel (4–6) to his airfield's tower
+    /// <summary>Picks up a pilot: claims him, tunes an ATC channel (picked in the SRS tab) to his airfield's tower
     /// and transmits on it, and tells him on screen who is with him on which frequency.</summary>
     public static async Task PickUpAsync(FlightInfo f)
     {
@@ -418,12 +418,18 @@ public static class FlightDesk
         string text;
         if (TowerOf(f) is { } tower)
         {
-            var ch = ChannelPlan.ChooseAtc(SrsChannels.Mhz, tower.Mhz, AtcUsed);
+            text = $"NEBO: {Callsign}, {field} Tower, with you on {tower.Mhz:0.000} {tower.Modulation}. Call when ready to taxi.";
+            if (AppState.Channels.ChooseAtc(SrsChannels.Mhz, tower.Mhz, AtcUsed) is not { } ch)
+            {
+                // No channel has the ATC role: the pilot is told the tower; the controller tunes by hand.
+                MessageTray.Info($"You have {f.Player}", $"No ATC channel: give one the ATC role in the SRS tab ({field} Tower {tower.Mhz:0.000})", ColorOf(Board.Controller(Board.MyId)));
+                await TextAsync(f.Unit, text);
+                return;
+            }
             AtcUsed[ch] = DateTime.UtcNow;
-            if (SrsChannels.Transmitting is { } was && !ChannelPlan.IsAtc(was)) _gciChannel = was;
+            if (SrsChannels.Transmitting is { } was && !AppState.Channels.IsAtc(was)) _gciChannel = was;
             SrsChannels.Set(ch, tower.Mhz);
             SrsChannels.Transmit(ch);
-            text = $"NEBO: {Callsign}, {field} Tower, with you on {tower.Mhz:0.000} {tower.Modulation}. Call when ready to taxi.";
             MessageTray.Info($"You have {f.Player}", $"CH{ch} on {field} Tower {tower.Mhz:0.000}", ColorOf(Board.Controller(Board.MyId)));
         }
         else

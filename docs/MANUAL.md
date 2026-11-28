@@ -94,7 +94,7 @@ and contacts you see.
 | **Objects** | every unit you see, filterable (Air / Ground / Ships, Own / Contacts, Players only); click to select, double-click to centre |
 | **Zones** | Foothold campaign zones, owners and strength (Foothold missions only) |
 | **Targets** | training missions: each flight's target zones in task order, progress, every target's state (*Window → Targets*; EventTargets missions only) |
-| **Packages** | four packages P1–P4: name, frequency, members |
+| **Packages** | six packages P1–P6: name, colour, frequency, members; their channel is picked in the SRS tab |
 | **ATC** | airfields and carriers, diagram, approach, carrier and LSO views, runway queue — in the ATC tab, or on demand with *Window → ATC* |
 | **SRS** | your radios, who is on which frequency, who is talking, and the list (airfields, carriers, AWACS) that sets where your radio stands |
 
@@ -119,7 +119,15 @@ The map toolbar picks the **base map** and what is drawn on it.
 
 Toggles: **Labels** (full: name, type, altitude, speed, Mach; short: type and altitude, "F16C 250↑",
 a flight "2× F16C 250"; none — whatever is set, every contact within 10 NM of the mouse (Settings → General) shows its full label),
-**Label pos** (above / beside the vector). Aircraft flown by people have a dot in their symbol and
+**Label pos** (above / beside the vector). Ground units and ships are drawn as MIL-STD-2525 /
+APP-6 unit symbols, frame only. The frame says who: hostile diamond, friendly rectangle (a circle
+at sea), unknown quatrefoil (a contact not yet identified); submarines get the lower half. The
+icon inside says what: air defence (the arc at the bottom; with a missile: SAM, three, two or one
+bar for long, medium or short range, none when not known; with a gun: AAA), EWR (radar), tank (oval), IFV/APC (oval
+and cross), infantry (cross), artillery (dot; with chevrons: rocket artillery), surface-to-surface
+missile (missile and T), logistics (wheel); ships carrier, CC, DD, FF, LS, patrol, cargo (CA),
+submarine. An empty frame: the class is not known (an unidentified contact, or a server older than
+0.19.0). Aircraft flown by people have a dot in their symbol and
 their name on a plate in the aircraft's colour, above the type and altitude. **Threat rings**, **F10 marks**, **TGP** (pilots'
 designations, section 5), **Zones**,
 **Airfields**, **DTC** (the DTC tab's plan for the open jet — waypoints, routes, lines, threat
@@ -216,8 +224,15 @@ select and move the map; right-click always opens the menu.
   once the heading is well past north or south); *Vector* puts it beside the speed vector. Either
   way a label never covers a vector, a symbol or another label, and keeps its spot while that is
   clear, so it moves only when something would cover it. Drag one to put it elsewhere.
-- **Packages**: right-click an own aircraft → *Add to package* P1–P4. Members get the package's
-  colour and tag on every map; the Packages panel holds each package's name and frequency.
+- **Packages**: right-click an own aircraft → *Add to package* P1–P6. Members get the package's
+  colour and tag on every map — the package's colour wins over the colour of the controller who
+  has the pilot. The Packages panel holds each package's name, frequency and colour (a palette of
+  12); its channel is the one you give it in the SRS tab. With an event open (Event tab), flights
+  of the event can be put into packages too: the picker on each flight row (No package / P1–P6).
+  For an event file you received, your picks are kept in NEBO per file; the file stays as it is.
+  A card whose package has event flights shows **Route ●**: on live maps with the Event filter,
+  that package's routes are drawn in its colour; click for **Route ○** to hide them. Zones, SAM
+  rings and objects of the event are always drawn, and only when the server runs its theatre.
 - **Messages to pilots**: right-click an own player's aircraft → *Send ATIS / airfield info*: the
   text appears on that pilot's screen (not in chat).
 - **Foothold**: zones by owner with strength bars, links, logistics; the Zones panel lists them
@@ -346,7 +361,7 @@ The list starts with your own side's airfields only (tick Red / Neutral for the 
   remove. Farther out, right-click an own aircraft on any map → *Add to <base> landing queue*: the
   base the ATC tab shows, else the nearest airfield. Queued aircraft show "#n" on the scopes. It
   is your own planning board; pilots do not see it.
-- **Set CH6**: tunes your SRS channel 6 to the airfield's tower frequency.
+- **Set CH5**: tunes your SRS channel 5 to the airfield's tower frequency.
 
 ### Pilots and other controllers (server 0.17)
 
@@ -362,7 +377,7 @@ he took off from, ↓ the one he landed at). Right-click a player there or on a 
 **Hand off to ▸** and **Release**.
 
 - **A new pilot** nobody has: a message with **Take**. Taking him makes him yours: one of your
-  ATC channels **CH4–CH6** is tuned to his airfield's tower (the one already on it, else an empty
+  ATC channels **CH4–CH5** is tuned to his airfield's tower (the one already on it, else an empty
   one, else the one used longest ago), you transmit on it, and he gets an on-screen text: "NEBO:
   Overlord, Akrotiri Tower, with you on 251.000 AM. Call when ready to taxi." Two controllers
   can't hold the same pilot.
@@ -413,9 +428,23 @@ he took off from, ↓ the one he landed at). Right-click a player there or on a 
 
 Pick a carrier in the ATC list.
 
-- **Carrier**: base recovery course, wind over the deck (axial and crosswind), the case
-  (I/II/III from the weather), the Case I pattern, beacons (TACAN, ICLS, Link 4, radio) and the
-  **marshal stack**: who is inbound, at which angels and range. Wheel zooms 1–20 NM.
+- **Carrier**: base recovery course, wind over the deck (axial and crosswind) and the case
+  (I/II/III from the weather) in two header lines (the beacons are in the line above the tabs),
+  the plan with the case's pattern, and on the right the **marshal stack**. Wheel zooms 1–40 NM.
+  - **Inbound only**: the plan draws the aircraft in the carrier's runway queue, each one where
+    it is, numbered by its stack group (a package's in its colour). Everything else
+    (helicopters, plane guard, aircraft passing by) stays off. Aircraft get in with a package
+    card's **Inbound ▸** button (Packages panel, shown while the ATC tab shows a carrier; press
+    again to take the package out), the runway queue's suggestions, or a map's menu.
+  - **Stack by group**: a package is one entry wherever its aircraft sit in the queue; others
+    go together by DCS group. Each entry has one slot: Case I angels 2, 3…; Case II/III the
+    marshal radial, angels 6, 7…, DME angels + 15, push a minute apart. ✕ takes a group out.
+  - **Calls**: each group lists the case's calls with its values filled in (callsign, angels,
+    DME, push time, BRC, final bearing, altimeter, ship radio). Tick a call when you have said
+    it; with every call ticked the group is **Complete** and folds to one line (untick Complete
+    to open it again). **Edit calls…** opens `carrier-calls.txt` in your settings folder: a
+    `[case1]`, `[case2]`, `[case3]` section, one `Title | words` line per call, `{placeholders}`
+    listed at the top of the file. NEBO reads it again when you save it.
 - **LSO**: aircraft in the groove against the glideslope and centreline (a fast 10 Hz feed from
   the server), with gear and hook, and a **pass log** with grades for each recovery.
 
@@ -442,9 +471,14 @@ the status bar at the bottom (click it for Settings → SRS).
 - **Transmit range on the maps**: light blue where an aircraft at the chosen altitude (default
   10,000 ft, set in Settings → SRS) hears you, mountains included — the clear gaps are terrain
   shadows — and a dashed circle at the radio horizon. It follows a carrier or AWACS as it moves.
-- **Tuning**: type a frequency or use the airfield's tower frequencies. Channel plan: CH4–CH6 =
-  ATC (taking a pilot uses them; CH6 is also the ATC tab's), CH7–CH10 = packages
-  P1–P4 (set from the Packages panel), CH1–3 free. **Save as default** keeps
+- **Tuning**: type a frequency or use the airfield's tower frequencies. **What each channel is
+  for** is yours to pick, with the picker on its row: *Free*, *ATC* (taking a pilot, and the ATC
+  tab's tower button, tune one of your ATC channels — the one already on that tower, else an
+  empty one, else the one used longest ago) or a package *P1–P6* (the channel shows and tunes the
+  package's frequency; JUMP in the Packages panel transmits on it). A package has one channel;
+  picking another moves it. Everything starts free. Radios that are FM only in your SRS app
+  (SRS's "VHF FM", 30–76 MHz) carry an **FM** tag and cannot be ATC: towers are AM.
+  **Save as default** keeps
   your ten channels: whenever the SRS app connects, NEBO tunes them in instead of the
   app's own presets.
 - **Listen**: NEBO can also join the SRS server itself, receive-only (others see
@@ -483,7 +517,7 @@ file `DeckPort`). Double-click **NEBO.streamDeckProfile** to import the Stream D
 |---|---|
 | 1 | **Engagements 1–8**: the line with that marker — range, ⚑ alert, target; green far, amber within its Alert + 10 NM (no alert: 20–40 NM), red inside (blinking); press: the map shows both ends |
 | 2 | **CH1–CH5**, **Labels** (Full → Short → None), **Label pos**, **GCI / ATC** |
-| 3 | **CH6–CH10** (frequency, role badge: ATC green, packages in their colours; orange frame = selected, pulsing red = transmitting; press: transmit), **Players only** (hold: GCI maps show only people's aircraft) |
+| 3 | **CH6–CH10** (frequency, role badge: ATC green, FM amber, packages in their colours; orange frame = selected, pulsing red = transmitting; press: transmit), **Players only** (hold: GCI maps show only people's aircraft) |
 | 4 | **Filters**: Ground, Landed, Threat rings, F10 marks, TGP, Zones, Airfields — press: off → 30 % → 60 % → 100 %; the key is brighter with each stage |
 
 Labels, label position, filters and Players only act on every GCI map. Keys can also be placed by

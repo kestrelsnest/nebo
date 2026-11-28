@@ -186,4 +186,40 @@ public class CarrierTests
         Assert.Equal(3600 + 7 * 60, slots[1].PushTime);
         Assert.Equal(2, Marshal.Stack(1, [(U(1), 5)], 0)[0].Angels);
     }
+
+    [Fact]
+    public void Stack_groups_a_package_as_one_entry_and_others_by_dcs_group()
+    {
+        Unit U(long id, string group) => SymbologyTests.Make(id: id) with { Group = group };
+        // Queue order: package member, group A, another package member, group A, a lone unit.
+        var inbound = new (Unit, double)[] { (U(1, "Hornet 1"), 30), (U(2, "Enfield"), 20), (U(3, "Hornet 2"), 25), (U(4, "Enfield"), 21), (U(5, ""), 10) };
+        (int, string)? Pkg(long id) => id is 1 or 3 ? (1, "Hunters") : null;
+        var groups = Marshal.Groups(3, inbound, Pkg, missionNow: 3600 + 30);
+        Assert.Equal(["P1", "g:Enfield", "u:5"], groups.Select(g => g.Key));
+        Assert.Equal("Hunters", groups[0].Name);
+        Assert.Equal([1L, 3L], groups[0].Members.Select(m => m.Unit.Id));
+        Assert.Equal(25, groups[0].RangeNm);
+        Assert.Equal(3L, groups[0].Lead.Id);
+        Assert.Equal((6, 21), (groups[0].Angels, groups[0].Dme!.Value));
+        Assert.Equal((7, 22), (groups[1].Angels, groups[1].Dme!.Value));
+        Assert.Equal(3600 + 7 * 60, groups[1].PushTime);
+        Assert.Equal([2, 3, 4], Marshal.Groups(1, inbound, Pkg, 0).Select(g => g.Angels));
+    }
+
+    [Fact]
+    public void Comms_templates_parse_per_case_and_fill_placeholders()
+    {
+        var calls = CarrierComms.Parse(CarrierComms.Default);
+        Assert.All([1, 2, 3], c => Assert.NotEmpty(calls[c]));
+        Assert.Equal("Check-in", calls[3][0].Title);
+        var custom = CarrierComms.Parse("# note\n[case1]\nHi | {callsign} angels {angels} {nope} {push}\nno title line\n[other]\nX | ignored\n");
+        Assert.Equal(2, custom[1].Count);
+        Assert.Empty(custom[3]);
+        Assert.Equal(("", "no title line"), (custom[1][1].Title, custom[1][1].Text));
+        var values = new Dictionary<string, string?> { ["callsign"] = "Hunters", ["angels"] = "2", ["push"] = null };
+        Assert.Equal("Hunters angels 2 {nope} —", CarrierComms.Fill(custom[1][0].Text, values));
+        // Every placeholder the default uses is one NEBO fills.
+        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(CarrierComms.Default, @"\{([a-z]+)\}"))
+            Assert.Contains(m.Groups[1].Value, CarrierComms.Placeholders);
+    }
 }

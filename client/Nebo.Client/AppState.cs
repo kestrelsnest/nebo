@@ -14,9 +14,12 @@ public static class AppState
     /// <summary>The controller's takeoff/landing order per airfield and carrier (this client only).</summary>
     public static RunwayQueues Queues { get; } = new();
 
-    /// <summary>The controller's four packages: names, frequencies and radios kept in the
+    /// <summary>The controller's six packages: names, frequencies and colours kept in the
     /// settings, members for the session (they drop out when the aircraft is gone).</summary>
     public static PackageBook Packages { get; } = new();
+
+    /// <summary>What each of the controller's ten SRS channels is for (SRS tab), kept in the settings.</summary>
+    public static ChannelPlan Channels { get; } = new();
 
     /// <summary>The side's controllers, player aircraft and handoffs (DLL 0.17).</summary>
     public static FlightBoard Flights { get; } = new();
@@ -51,9 +54,13 @@ public static class AppState
         {
             p.Name = s.Name ?? p.Name;
             p.Mhz = s.Mhz;
+            p.Color = PackagePalette.Normal(s.Color) ?? p.Color;
+            p.ShowRoute = s.ShowRoute ?? true;
         }
         Packages.Changed += () => Settings.Packages = Packages.All
-            .Select(p => new PackageSettings { Name = p.Name, Mhz = p.Mhz }).ToList();
+            .Select(p => new PackageSettings { Name = p.Name, Mhz = p.Mhz, Color = p.Color, ShowRoute = p.ShowRoute ? null : false }).ToList();
+        Channels.Load(Settings.Srs.ChannelRoles);
+        Channels.Changed += () => Settings.Srs.ChannelRoles = Channels.Save();
         Store.Changed += () => Packages.Prune(id => Store.Find(id) is not null);
         Tags.Load(Settings.ObjectTags);
         Tags.Changed += () => Settings.ObjectTags = Tags.Persistent();
@@ -90,7 +97,23 @@ public static class AppState
 
     /// <summary>The base whose runway queue the ATC tab shows ("af:&lt;id&gt;" or "cv:&lt;id&gt;"):
     /// the map's "Add to landing queue" adds there.</summary>
-    public static string? AtcQueueKey { get; set; }
+    public static string? AtcQueueKey
+    {
+        get => _atcQueueKey;
+        set
+        {
+            if (_atcQueueKey == value) return;
+            _atcQueueKey = value;
+            AtcQueueKeyChanged?.Invoke();
+        }
+    }
+    private static string? _atcQueueKey;
+    public static event Action? AtcQueueKeyChanged;
+
+    /// <summary>The carrier the ATC tab shows now (its queue is the one on show), else null:
+    /// packages can be sent to its stack.</summary>
+    public static long? AtcCarrierId =>
+        _atcQueueKey is { } k && k.StartsWith("cv:") && long.TryParse(k[3..], out var id) && Store.Carriers.Any(c => c.Id == id) ? id : null;
 
     /// <summary>The bullseye key (Settings.BullseyeKey) is held down: maps show the cursor's
     /// bullseye call. Set by a key handler on every window of the client.</summary>

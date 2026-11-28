@@ -157,6 +157,7 @@ public sealed class PassTracker
             var wind = WindFor(ship.Id);
             foreach (var a in m.Aircraft)
             {
+                if (IsHelicopter(a.Id)) continue;  // plane guard hovering astern flies no passes
                 var gr = Groove.Of(ship, g, a, wind);
                 var inGroove = gr.AsternNm is > 0 and < GrooveNm && Math.Abs(gr.CrossM) < GrooveCrossM && gr.HeightM < GrooveHeightM && gr.ClosureMs > 15;
                 if (!_active.TryGetValue(a.Id, out var pass))
@@ -295,6 +296,9 @@ public sealed class PassTracker
     /// <summary>The geometry of a carrier unit (set from the pictures' carrier list).</summary>
     public Func<long, CarrierGeometry?> CarrierGeometryFor { get; set; } = _ => null;
 
+    /// <summary>True for a helicopter (they fly no passes; the plane guard sits astern).</summary>
+    public Func<long, bool> IsHelicopter { get; set; } = _ => false;
+
     /// <summary>The wind at a carrier (air motion, m/s, grid x/z).</summary>
     public Func<long, (double X, double Z)> WindFor { get; set; } = _ => default;
 }
@@ -336,6 +340,45 @@ public static class Marshal
                 : new Slot(n, u, 5 + n, 5 + n + 15, firstPush + (n - 1) * 60, range));
         }
         return slots;
+    }
+
+    /// <summary>One entry of the stack: a package, a DCS group or a lone aircraft, with the one
+    /// slot its aircraft share. <see cref="Key"/> stays the same while the group does ("P1",
+    /// "g:Enfield 1", "u:123").</summary>
+    public sealed record GroupSlot(int Number, string Key, string Name, int? Package, IReadOnlyList<(Unit Unit, double RangeNm)> Members,
+        int Angels, int? Dme, double? PushTime)
+    {
+        public double RangeNm => Members.Min(m => m.RangeNm);
+        public Unit Lead => Members.OrderBy(m => m.RangeNm).First().Unit;
+    }
+
+    /// <summary>The inbound aircraft (in the controller's queue order) as stack entries: a
+    /// package's aircraft are one entry wherever they sit in the queue, others go together by DCS
+    /// group, the rest alone. Entries keep the order of their first aircraft; each takes a slot as
+    /// <see cref="Stack"/> gives one aircraft (Case I angels 2, 3…; Case II/III angels 6, 7…, DME
+    /// angels + 15, push a minute apart).</summary>
+    public static IReadOnlyList<GroupSlot> Groups(int recoveryCase, IEnumerable<(Unit Unit, double RangeNm)> inbound,
+        Func<long, (int Number, string Name)?> packageOf, double missionNow)
+    {
+        var order = new List<(string Key, string Name, int? Package, List<(Unit, double)> Members)>();
+        foreach (var (u, range) in inbound)
+        {
+            var package = packageOf(u.Id);
+            var (key, name) = package is { } p ? ($"P{p.Number}", p.Name)
+                : !string.IsNullOrEmpty(u.Group) ? ($"g:{u.Group}", u.Group!)
+                : ($"u:{u.Id}", Symbology.NameOf(u) ?? $"#{u.Id}");
+            var at = order.FindIndex(g => g.Key == key);
+            if (at < 0) order.Add((key, name, package?.Number, [(u, range)]));
+            else order[at].Members.Add((u, range));
+        }
+        var firstPush = Math.Ceiling((missionNow + 5 * 60) / 60) * 60;
+        return order.Select((g, i) =>
+        {
+            var n = i + 1;
+            return recoveryCase == 1
+                ? new GroupSlot(n, g.Key, g.Name, g.Package, g.Members, 1 + n, null, null)
+                : new GroupSlot(n, g.Key, g.Name, g.Package, g.Members, 5 + n, 5 + n + 15, firstPush + (n - 1) * 60);
+        }).ToList();
     }
 
     /// <summary>Types that recover on carriers.</summary>

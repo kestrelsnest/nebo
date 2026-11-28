@@ -13,6 +13,7 @@ each under its own terms.
 | [AvalonDock](https://github.com/Dirkster99/AvalonDock) | Microsoft Public License (MS-PL) |
 | [Microsoft.Data.Sqlite](https://github.com/dotnet/efcore) / SQLitePCLRaw | MIT / Apache-2.0; SQLite is public domain |
 | .NET runtime and WPF | MIT |
+| [milsymbol](https://github.com/spatialillusions/milsymbol) (Måns Beckman): MIL-STD-2525 frame and icon geometry ported into `Map/Gpu/Mil2525.cs` | MIT |
 
 ## Map data
 

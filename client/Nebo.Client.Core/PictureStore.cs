@@ -240,6 +240,7 @@ public sealed class PictureStore
         Passes = new PassTracker
         {
             CarrierGeometryFor = id => Carriers.FirstOrDefault(c => c.Id == id) is { } c ? CarrierGeometry.For(c.Type) : null,
+            IsHelicopter = id => Find(id)?.Unit.Category == "helicopter",
             // The wind at the deck (from, true) as air motion; grid ≈ true within the convergence (a few degrees).
             WindFor = id => Carriers.FirstOrDefault(c => c.Id == id) is { } c
                 ? (Math.Cos((c.WindFrom + 180) * Math.PI / 180) * c.WindMs, Math.Sin((c.WindFrom + 180) * Math.PI / 180) * c.WindMs)

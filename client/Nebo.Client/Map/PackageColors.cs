@@ -1,27 +1,32 @@
 using System.Windows.Media;
+using Nebo.Client.Core;
 using SkiaSharp;
 
 namespace Nebo.Client.Map;
 
-/// <summary>The four package colours, apart from the identity palette (blue own, red hostile,
-/// yellow unknown) so a package member stands out on every map.</summary>
+/// <summary>Each package's colour as the controller picked it (<see cref="Package.Color"/>, from
+/// <see cref="PackagePalette"/>): for maps (Skia) and panels (WPF).</summary>
 public static class PackageColors
 {
-    private static readonly (byte R, byte G, byte B)[] Rgb =
-    [
-        (0xFF, 0x5C, 0xE1),  // 1 magenta
-        (0x2E, 0xE6, 0xD6),  // 2 cyan
-        (0xA8, 0xF0, 0x3C),  // 3 lime
-        (0xFF, 0xA8, 0x2E),  // 4 amber
-    ];
-
-    private static readonly Brush[] Brushes = Rgb.Select(c =>
+    private static readonly Dictionary<string, Brush> Brushes = PackagePalette.Colors.ToDictionary(c => c, c =>
     {
-        var b = new SolidColorBrush(Color.FromRgb(c.R, c.G, c.B));
-        b.Freeze();
-        return (Brush)b;
-    }).ToArray();
+        var (r, g, b) = PackagePalette.Rgb(c);
+        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+        brush.Freeze();
+        return (Brush)brush;
+    }, StringComparer.OrdinalIgnoreCase);
 
-    public static SKColor Sk(int number) => new(Rgb[number - 1].R, Rgb[number - 1].G, Rgb[number - 1].B);
-    public static Brush Brush(int number) => Brushes[number - 1];
+    private static string HexOf(int number) =>
+        number >= 1 && number <= PackageBook.Count ? AppState.Packages[number].Color : PackagePalette.Default(number);
+
+    public static SKColor Sk(int number) => SkOf(HexOf(number));
+    public static Brush Brush(int number) => BrushOf(HexOf(number));
+
+    public static SKColor SkOf(string hex)
+    {
+        var (r, g, b) = PackagePalette.Rgb(PackagePalette.Normal(hex) ?? PackagePalette.Colors[0]);
+        return new SKColor(r, g, b);
+    }
+
+    public static Brush BrushOf(string hex) => Brushes.TryGetValue(hex, out var b) ? b : Brushes[PackagePalette.Colors[0]];
 }

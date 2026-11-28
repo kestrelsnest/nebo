@@ -13,7 +13,7 @@
                 <MenuItem Header="New _tab">
                     <MenuItem Header="_GCI (map, objects, zones, SRS)" Click="NewGciWindow_Click"/>
                     <MenuItem Header="_ATC (ATC, SRS, DCS map)" Click="NewAtcWindow_Click"/>
-                    <MenuItem Header="_DTC (data cartridge, map)" Click="NewDtcWindow_Click"/>
+                    <MenuItem Header="_Event (mission, data cartridge, map)" Click="NewDtcWindow_Click"/>
                 </MenuItem>
                 <MenuItem Header="_Detach this tab" Click="DetachTab_Click" ToolTip="Move the current workspace into a window of its own (e.g. a second screen)"/>
                 <MenuItem Header="_Close this tab" Click="CloseTab_Click"/>

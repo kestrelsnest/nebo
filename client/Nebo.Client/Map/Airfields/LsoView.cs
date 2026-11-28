@@ -84,7 +84,8 @@ public sealed class LsoView : FrameworkElement
         var wind = store.Passes.WindFor(id);  // the same AoA estimate the pass log grades with
         (LsoAircraft A, Groove G)? watched = null;
         if (ship is not null)
-            watched = store.Lso!.Aircraft.Select(a => (A: a, G: Groove.Of(ship, g, a, wind)))
+            watched = store.Lso!.Aircraft.Where(a => !store.Passes.IsHelicopter(a.Id))  // not the plane guard
+                .Select(a => (A: a, G: Groove.Of(ship, g, a, wind)))
                 // In or near the groove and flying (not parked on the deck after a trap).
                 .Where(x => x.G.AsternNm is > -0.1 and < 2 && Math.Abs(x.G.CrossM) < 1500 && x.G.HeightM < 1000 && (x.G.RelSpeedMs > 10 || x.G.HeightM > 5))
                 .OrderBy(x => x.G.AsternM).Cast<(LsoAircraft, Groove)?>().FirstOrDefault();

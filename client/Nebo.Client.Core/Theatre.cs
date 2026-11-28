@@ -213,6 +213,24 @@ public sealed class TerrainCache(string folder)
         catch (UnauthorizedAccessException) { }
     }
 
+    /// <summary>Hash of the newest kept grid of a theatre (its file starts {"id":"&lt;theatre&gt;",…}),
+    /// or null: offline, with no server to name the hash.</summary>
+    public string? LatestFor(string theatreId)
+    {
+        var head = $"{{\"id\":{JsonSerializer.Serialize(theatreId)},";
+        foreach (var hash in Have())
+        {
+            try
+            {
+                using var reader = new StreamReader(PathOf(hash));
+                var buf = new char[head.Length];
+                if (reader.ReadBlock(buf, 0, buf.Length) == buf.Length && string.Equals(new string(buf), head, StringComparison.OrdinalIgnoreCase)) return hash;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+        return null;
+    }
+
     /// <summary>The kept grid with this hash, or null (gone, unreadable).</summary>
     public TerrainMessage? Load(string hash)
     {

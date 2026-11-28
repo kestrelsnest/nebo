@@ -6,17 +6,19 @@ using Vec = System.Windows.Vector;
 
 namespace Nebo.Client.Map.Airfields;
 
-/// <summary>The ATC tab's carrier view: base recovery course, speed, final bearing and wind over
-/// the deck, the ship's beacons, a bow-up plan of the ship (wheel zoom 1–20 NM, 10 NM at first)
-/// with its landing area, the final to 10 NM, the Case I pattern and holding, range rings and the
-/// traffic, the recovery case from the weather and the marshal stack.</summary>
+/// <summary>The ATC tab's carrier view: base recovery course, speed, final bearing, wind over
+/// the deck and the recovery case in two header lines, and a bow-up plan of the ship (wheel zoom
+/// 1–40 NM, 10 NM at first) with its landing area, the final to 10 NM, the case's pattern, range
+/// rings and the inbound aircraft (those in the carrier's queue, each drawn, numbered by its stack
+/// group). The stack itself and its calls are in <see cref="Panels.CarrierStackPanel"/>.</summary>
 public sealed class CarrierView : FrameworkElement
 {
-    private const double HeaderH = 30, Pad = 8, InfoW = 330, MinNm = 1, MaxNm = 40, FinalNm = 10;
+    private const double HeaderH = 46, Pad = 8, MinNm = 1, MaxNm = 40, FinalNm = 10;
 
     private static readonly Brush CaseTwo = Frozen(Color.FromRgb(0xFF, 0xB0, 0x20));
     private static readonly Brush CaseThree = Frozen(Color.FromRgb(0xB4, 0x8C, 0xFF));
-    private const double ShipMinPx = 26;  // the hull is drawn at least this long, whatever the zoom
+    private const double ShipMinPx = 26;
+    private const double ClusterM = 150;  // aircraft this close share one label block  // the hull is drawn at least this long, whatever the zoom
 
     /// <summary>Plan range: ship to the nearer edge, NM.</summary>
     private double _rangeNm = 10;
@@ -95,42 +97,36 @@ public sealed class CarrierView : FrameworkElement
             Centered(dc, "Enlarge the pane to see the carrier", new Point(ActualWidth / 2, ActualHeight / 2), Dim, 12, dpi);
             return;
         }
-        if (_carrier is not { } id || store.Carriers.FirstOrDefault(c => c.Id == id) is not { } info
-            || CarrierGeometry.For(info.Type) is not { } g || CarrierState.Ship(id) is not { } ship)
+        if (_carrier is not { } id || CarrierStack.For(id) is not { } pic)
         {
             Centered(dc, "Select a carrier", new Point(ActualWidth / 2, ActualHeight / 2), Dim, 14, dpi);
             return;
         }
 
+        var (info, g, ship, rcase) = (pic.Info, pic.Geometry, pic.Ship, pic.Case);
         var wod = CarrierState.WindOverDeck(ship, info, g);
         var speedKt = Math.Sqrt(ship.Vx * ship.Vx + ship.Vz * ship.Vz) * Groove.KnotsPerMs;
-        // The case DCS runs: weather, and Case III whenever the sun is down at the ship.
-        double? sun = null;
-        if (store.Theatre is { } theatre && Sun.MissionUtc(store.Weather, store.AbsTimeNow, theatre.Id) is { } utc)
-        {
-            var (lat, lon) = theatre.ToLatLon(ship.X, ship.Z);
-            sun = Sun.ElevationDeg(utc, lat, lon);
-        }
-        var rcase = Marshal.CaseFor(store.Weather, sun);
         CarrierCases.SetCurrent(rcase);
         var header = new List<string> { CarrierGeometry.Label(info.Type).ToUpperInvariant(), $"BRC {CarrierState.Mag(ship, ship.Hdg)}", $"{speedKt:0} KT" };
         if (g.Arrested) header.Add($"FB {CarrierState.Mag(ship, Groove.FinalBearingGrid(ship, g))}");
         header.Add($"WOD {wod.Knots:0} KT ({wod.AxialKt:0} axial, {Math.Abs(wod.CrossKt):0} {(wod.CrossKt >= 0 ? "stbd" : "port")})");
         header.Add($"CASE {Roman(rcase)}");
-        Label(dc, string.Join("   ", header), new Point(Pad, 7), Text, 12, dpi, bold: true);
+        Label(dc, string.Join("   ", header), new Point(Pad, 5), Text, 12, dpi, bold: true);
+        // The deck in one line; a weak wind down the angle in amber.
+        var wodLow = g.Arrested && wod.AxialKt < 20;
+        var deck = g.Arrested ? $"Angled deck {Math.Abs(g.DeckAngleDeg):0}° · glideslope {g.GlideslopeDeg:0.0}° · {wod.AxialKt:0} kt down the angle" : "No arrested recovery (STOVL / helicopters)";
+        if (wodLow) deck += " · below ~25 kt: ask the ship for more speed into the wind";
+        Label(dc, deck, new Point(Pad, 24), wodLow ? Warn : Dim, 10.5, dpi);
 
-        var aside = ActualWidth >= 760;
-        var plan = Box(Pad, HeaderH, ActualWidth - 2 * Pad - (aside ? InfoW + Pad : 0), ActualHeight - HeaderH - Pad - (aside ? 0 : 230));
-        var info2 = aside ? Box(ActualWidth - InfoW - Pad, HeaderH, InfoW, ActualHeight - HeaderH - Pad) : Box(Pad, ActualHeight - 230, ActualWidth - 2 * Pad, 222);
-        DrawPlan(dc, plan, ship, g, rcase, dpi);
-        DrawInfo(dc, info2, ship, info, g, wod, rcase, dpi);
+        var plan = Box(Pad, HeaderH, ActualWidth - 2 * Pad, ActualHeight - HeaderH - Pad);
+        DrawPlan(dc, plan, ship, g, rcase, pic.Groups, dpi);
     }
 
     /// <summary>Bow-up plan around the ship: range rings, the Case I holding circle and pattern
     /// (dimmed when the weather calls for Case II/III), the hull and its angled landing area, the
     /// final astern to 10 NM with distance ticks, and own aircraft (those parked on the deck are
     /// only counted).</summary>
-    private void DrawPlan(DrawingContext dc, Rect r, LsoShip ship, CarrierGeometry g, int rcase, double dpi)
+    private void DrawPlan(DrawingContext dc, Rect r, LsoShip ship, CarrierGeometry g, int rcase, IReadOnlyList<Marshal.GroupSlot> groups, double dpi)
     {
         dc.DrawRectangle(Scope, new Pen(Grid, 1), r);
         dc.PushClip(new RectangleGeometry(r));
@@ -200,10 +196,14 @@ public sealed class CarrierView : FrameworkElement
         }
         else dc.DrawLine(new Pen(Deck, 1.5) { DashStyle = new DashStyle([4, 3], 0) }, H(-hl * 0.9, 0), H(hl * 0.9, 0));
 
-        // Own aircraft (fast feed when running, else the picture); parked ones only counted.
+        // Inbound aircraft (fast feed when running, else the picture), each drawn where it is;
+        // parked ones only counted; the rest (helicopters, passers-by) left off. Aircraft close
+        // together share one label block.
         var store = AppState.Store;
         var queue = AppState.Queues.For(RunwayQueues.CarrierKey(ship.Id));
+        var groupOf = groups.SelectMany(gr => gr.Members.Select(m => (m.Unit.Id, gr))).ToDictionary(x => x.Id, x => x.gr);
         var parked = 0;
+        var drawn = new List<(double X, double Z, Point P, Brush Brush, string Text)>();
         foreach (var t in store.Tracks)
         {
             var u = t.Unit;
@@ -222,13 +222,39 @@ public sealed class CarrierView : FrameworkElement
                 parked++;
                 continue;
             }
+            if (!queue.Contains(u.Id)) continue;
             var p = FromWorld(x, z);
             if (!r.Contains(p)) continue;
-            // The runway queue: the place beside the aircraft, opposite its callsign, in the strip's colour.
-            if (queue.Place(u.Id) is var place and > 0)
-                LabelLeftOf(dc, $"#{place}", p, QueueBase.BrushOf(queue.Entries[place - 1].Kind), 15, dpi, bold: true);
-            dc.DrawEllipse(Own, null, p, 4, 4);
-            Label(dc, $"{Symbology.NameOf(u) ?? "?"} {(u.AltFt ?? 0) / 100:000}", p + new Vec(7, -7), Own, 10, dpi, bold: true);
+            // A package's aircraft in its colour.
+            var group = groupOf.GetValueOrDefault(u.Id);
+            var brush = group?.Package is { } pk ? PackageColors.Brush(pk) : Own;
+            // Speed vector: short, by speed (about 6 px per 100 kt, 4–24 px), bow up like the plan.
+            if (u.Hdg is { } trk && (u.Spd ?? 0) > 1)
+            {
+                var rel = (trk - ship.Hdg) * Math.PI / 180;
+                var len = Math.Clamp((u.SpdKt ?? 0) * 0.06, 4, 24);
+                dc.DrawLine(new Pen(brush, 1.4), p, p + new Vec(Math.Sin(rel) * len, -Math.Cos(rel) * len));
+            }
+            dc.DrawEllipse(brush, null, p, 4, 4);
+            drawn.Add((x, z, p, brush, $"{Symbology.NameOf(u) ?? "?"} {(u.AltFt ?? 0) / 100:000} {(u.SpdKt ?? 0):0}"));
+        }
+        // Labels: aircraft within ClusterM of one another (chained) get one block, a line each,
+        // beside the top one.
+        var cluster = new int[drawn.Count];
+        for (var i = 0; i < drawn.Count; i++) cluster[i] = i;
+        int Root(int i) => cluster[i] == i ? i : cluster[i] = Root(cluster[i]);
+        for (var i = 0; i < drawn.Count; i++)
+            for (var j = i + 1; j < drawn.Count; j++)
+            {
+                double ddx = drawn[i].X - drawn[j].X, ddz = drawn[i].Z - drawn[j].Z;
+                if (ddx * ddx + ddz * ddz < ClusterM * ClusterM) cluster[Root(j)] = Root(i);
+            }
+        foreach (var block in Enumerable.Range(0, drawn.Count).GroupBy(Root))
+        {
+            var items = block.Select(i => drawn[i]).OrderBy(d => d.P.Y).ToList();
+            var at = items[0].P + new Vec(7 + items.Max(d => d.P.X) - items[0].P.X, -7);
+            for (var k = 0; k < items.Count; k++)
+                Label(dc, items[k].Text, at + new Vec(0, k * 12), items[k].Brush, 10, dpi, bold: true);
         }
         if (parked > 0) LabelLeftOf(dc, $"{parked} on deck", H(-hl * 0.4, -hb), Dim, 9, dpi);
         Label(dc, $"bow up · {_rangeNm:0.#} NM · wheel to zoom · drag to pan{(_pan.Length > 1 ? " · double-click to centre" : "")}", new Point(r.Left + 6, r.Bottom - 18), Dim, 9, dpi);
@@ -383,66 +409,6 @@ public sealed class CarrierView : FrameworkElement
     {
         RangeNm = _rangeNm * Math.Pow(1.25, -e.Delta / 120.0);
         e.Handled = true;
-    }
-
-    private void DrawInfo(DrawingContext dc, Rect r, LsoShip ship, CarrierInfo info, CarrierGeometry g,
-        (double Knots, double AxialKt, double CrossKt) wod, int rcase, double dpi)
-    {
-        dc.DrawRectangle(Scope, new Pen(Grid, 1), r);
-        var x = r.Left + 8;
-        var y = r.Top + 6;
-        double Line(string text, Brush brush, bool bold = false, double size = 11)
-        {
-            Label(dc, text, new Point(x, y), brush, size, dpi, bold);
-            return y += size + 5;
-        }
-        Line("BEACONS", Text, bold: true);
-        Line($"TACAN {info.Tacan ?? "—"}   ICLS {(info.Icls is { } i ? i.ToString() : "—")}", Text);
-        Line($"Link 4 {(info.Link4 is { } l ? l.ToString("0.000", CultureInfo.InvariantCulture) : "—")}   ACLS {(info.Acls ? "on" : "—")}   radio {(info.Radio is { } rr ? rr.ToString("0.000", CultureInfo.InvariantCulture) : "—")}", Text);
-        y += 4;
-        Line("DECK", Text, bold: true);
-        Line(g.Arrested ? $"Angled deck {Math.Abs(g.DeckAngleDeg):0}° port · glideslope {g.GlideslopeDeg:0.0}°" : "No arrested recovery (STOVL / helicopters)", Text);
-        var wodLow = g.Arrested && wod.AxialKt < 20;
-        Line($"Wind over deck {wod.Knots:0} kt, {wod.AxialKt:0} down the angle", wodLow ? Warn : Text);
-        if (wodLow) Line("Below ~25 kt axial: ask the ship for more speed into the wind", Warn, size: 10);
-        y += 4;
-        Line($"MARSHAL — CASE {Roman(rcase)}", Text, bold: true);
-        Line(rcase == 1 ? "Overhead, left-hand 5 NM circle, angels by slot"
-            : $"Radial {CarrierState.Mag(ship, Nav.Normalize(Groove.FinalBearingGrid(ship, g) + 180))} · angels 6+ · DME angels+15 · push 1 min apart", Dim, size: 10);
-        var slots = Marshal.Stack(rcase, Inbound(ship), AppState.Store.AbsTimeNow ?? 0);
-        if (slots.Count == 0) Line("No inbound carrier aircraft within 60 NM", Dim, size: 10);
-        var theatreId = AppState.Store.Theatre?.Id ?? "";
-        foreach (var s in slots)
-        {
-            if (y > r.Bottom - 30) break;
-            var name = Symbology.NameOf(s.Unit) ?? "?";
-            var type = s.Unit.Type is null ? "" : Symbology.ShortType(s.Unit.Type);
-            var where = s.Dme is { } dme ? $"A{s.Angels} {dme} NM" : $"A{s.Angels}";
-            var push = s.PushTime is { } pt ? "  push " + Clock(pt, theatreId) : "";
-            Line($"{s.Number}. {name} {type}  {where}{push}", Own, bold: true, size: 10.5);
-            Line($"    now {s.RangeNm:0} NM  {(s.Unit.AltFt ?? 0):0} FT  {(s.Unit.SpdKt ?? 0):0} KT", Dim, size: 10);
-        }
-    }
-
-    /// <summary>Own carrier-capable aircraft in the air, with their range to the ship.</summary>
-    private static IEnumerable<(Unit Unit, double RangeNm)> Inbound(LsoShip ship)
-    {
-        var store = AppState.Store;
-        if (store.Theatre is not { } theatre) yield break;
-        var (slat, slon) = theatre.ToLatLon(ship.X, ship.Z);
-        foreach (var t in store.Tracks)
-        {
-            var u = t.Unit;
-            if (u.Detected || !Marshal.CarrierCapable(u.Type) || u.Lat is not { } lat || u.Lon is not { } lon) continue;
-            if ((u.Spd ?? 0) < 40 && (u.Alt ?? 0) < 60) continue;  // on deck
-            yield return (u, Nav.BearingRange(slat, slon, lat, lon).Meters / Groove.MetersPerNm);
-        }
-    }
-
-    private static string Clock(double absSeconds, string theatreId)
-    {
-        var (time, zulu) = AtisText.Clock(absSeconds, theatreId);
-        return $"{time:hh\\:mm}{(zulu ? "Z" : "L")}";
     }
 
     private static string Roman(int n) => n switch { 1 => "I", 2 => "II", _ => "III" };

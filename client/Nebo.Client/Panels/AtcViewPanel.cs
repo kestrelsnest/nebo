@@ -26,6 +26,7 @@ public sealed class AtcViewPanel : UserControl
     private readonly LsoView? _lso;
     private readonly System.Windows.UIElement _view;
     private readonly CarrierLightsBar? _lights;
+    private readonly CarrierStackPanel? _stack;
 
     public AtcViewPanel(string kind)
     {
@@ -41,9 +42,12 @@ public sealed class AtcViewPanel : UserControl
         {
             // The carrier's lights buttons above its plan.
             _lights = new CarrierLightsBar();
+            _stack = new CarrierStackPanel { Width = 330 };
             var dock = new DockPanel();
             DockPanel.SetDock(_lights, Dock.Top);
             dock.Children.Add(_lights);
+            DockPanel.SetDock(_stack, Dock.Right);
+            dock.Children.Add(_stack);
             dock.Children.Add(_view);
             Content = dock;
         }
@@ -83,6 +87,7 @@ public sealed class AtcViewPanel : UserControl
         else if (AppState.SelectedCarrierId is { } carrier)
         {
             _carrier?.Show(carrier);
+            _stack?.Show(carrier);
             if (_lights is not null) _lights.CarrierId = carrier;
             _lso?.Show(carrier);
         }

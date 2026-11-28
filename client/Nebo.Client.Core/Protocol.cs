@@ -138,6 +138,11 @@ public sealed record Unit(
     public double? AltFt => Alt * FeetPerMeter;
     public double? SpdKt => Spd * KnotsPerMps;
 
+    /// <summary>Symbol class of a ground unit or ship from its DCS attributes ("sam_lr", "tank",
+    /// "destroyer"…; server 0.19.0): own units always, contacts once their type is identified;
+    /// null for aircraft, unidentified contacts, types no class fits and older servers.</summary>
+    [JsonPropertyName("cls")] public string? Cls { get; init; }
+
     /// <summary>A contact the radars holding it do not update while they run NCTR (last position).</summary>
     [JsonPropertyName("frozen")] public bool Frozen { get; init; }
 

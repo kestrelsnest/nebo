@@ -33,6 +33,9 @@
             <CheckBox x:Name="DtcBox" Content="DTC" Margin="10,0,0,0" VerticalAlignment="Center"
                       ToolTip="The DTC tab's plan for the open jet (waypoints, routes, lines, threat rings), to look at; edit it in the DTC tab"
                       Checked="DtcBox_Changed" Unchecked="DtcBox_Changed"/>
+            <CheckBox x:Name="EventBox" Content="Event" Margin="6,0,0,0" VerticalAlignment="Center"
+                      ToolTip="The event open in the Event tab (planned routes, zones, flight names), under the live picture"
+                      Checked="EventBox_Changed" Unchecked="EventBox_Changed"/>
             <CheckBox x:Name="DiagramsBox" Content="Diagrams" Margin="6,0,0,0" VerticalAlignment="Center"
                       ToolTip="Airport-diagram pictures under the live airfield data (Window → Map data)"
                       Checked="DiagramsBox_Changed" Unchecked="DiagramsBox_Changed"/>

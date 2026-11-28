@@ -63,8 +63,7 @@ public sealed class ScopeReliefSk : MapLayer
 
     public override void Draw(SKCanvas canvas, in MapFrame frame)
     {
-        var store = AppState.Store;
-        if (store.Theatre is not { } theatre || store.Terrain is not { } grid) return;
+        if (frame.Theatre is not { } theatre || frame.Terrain is not { } grid) return;
         if (!ReferenceEquals(grid, _grid))
         {
             _grid = grid;
@@ -148,7 +147,7 @@ public sealed class ScopeFeaturesSk : MapLayer
     public override void Draw(SKCanvas canvas, in MapFrame frame)
     {
         var view = frame.View;
-        if (AppState.Store.Theatre is not { } theatre || DcsVectorMap.Features(theatre) is not { } map) return;
+        if (frame.Theatre is not { } theatre || DcsVectorMap.Features(theatre) is not { } map) return;
         var upd = view.UnitsPerDip;
         _buckets.Draw(canvas, view, frame.PixelsPerDip, map, cls => cls switch
         {
@@ -205,12 +204,11 @@ public sealed class DcsMapSk : MapLayer
 
     public override void Draw(SKCanvas canvas, in MapFrame frame)
     {
-        var store = AppState.Store;
         var view = frame.View;
-        if (store.Theatre is not { } theatre) return;
-        if (store.Terrain is not { } grid || DcsMapTiles.For(theatre, grid) is not { } tiles)
+        if (frame.Theatre is not { } theatre) return;
+        if (frame.Terrain is not { } grid || DcsMapTiles.For(theatre, grid) is not { } tiles)
         {
-            Text.Note(canvas, view, store.Terrain is null ? "Waiting for the server's terrain…" : $"No DCS install with {theatre.Id} on this PC: no DCS Map.");
+            Text.Note(canvas, view, frame.Terrain is null ? "Waiting for the server's terrain…" : $"No DCS install with {theatre.Id} on this PC: no DCS Map.");
             return;
         }
         var groundPerPx = SkDraw.MetersPerDip(view, SkDraw.CenterLat(view)) / frame.PixelsPerDip;
@@ -297,7 +295,7 @@ public sealed class MgrsGridSk : MapLayer
     public override void Draw(SKCanvas canvas, in MapFrame frame)
     {
         var view = frame.View;
-        if (AppState.Store.Theatre is not { } theatre || view.UnitsPerDip > MaxUnitsPerDip) return;
+        if (frame.Theatre is not { } theatre || view.UnitsPerDip > MaxUnitsPerDip) return;
         if (DcsVectorMap.For(theatre, out _) is not { } map) return;
         _buckets.Draw(canvas, view, frame.PixelsPerDip, map, _ => (GridColor, GridWidth));
     }
@@ -520,7 +518,7 @@ public sealed class DcsChartsSk : MapLayer
     public override void Draw(SKCanvas canvas, in MapFrame frame)
     {
         var view = frame.View;
-        if (AppState.Store.Theatre is not { } theatre) return;
+        if (frame.Theatre is not { } theatre) return;
         var index = ChartIndex.For(theatre.Id);
         if (index is null || index.Scales.Count == 0)
         {
@@ -592,7 +590,7 @@ public sealed class DcsSatelliteSk : MapLayer
     public override void Draw(SKCanvas canvas, in MapFrame frame)
     {
         var view = frame.View;
-        if (AppState.Store.Theatre is not { } theatre) return;
+        if (frame.Theatre is not { } theatre) return;
         var captured = CapturedMap.For(theatre.Id);
         if (ClipmapIndex.For(theatre.Id) is not { } index)
         {
@@ -617,7 +615,7 @@ public sealed class DcsSatelliteSk : MapLayer
             foreach (var file in files)
                 drawn += DrawFile(canvas, view, theatre, file, Math.Max(0, level), area, MaxTilesPerResolution - drawn);
         }
-        DrawWater(canvas, view, theatre);
+        DrawWater(canvas, view, theatre, frame.Terrain);
         if (captured is not null) DrawCaptured(canvas, view, theatre, captured, frame.PixelsPerDip);
     }
 
@@ -647,9 +645,9 @@ public sealed class DcsSatelliteSk : MapLayer
         }
     }
 
-    private void DrawWater(SKCanvas canvas, MapView view, Theatre theatre)
+    private void DrawWater(SKCanvas canvas, MapView view, Theatre theatre, TerrainGrid? terrain)
     {
-        if (AppState.Store.Terrain is not { } g) return;
+        if (terrain is not { } g) return;
         if (!ReferenceEquals(g, _waterGrid))
         {
             _waterGrid = g;

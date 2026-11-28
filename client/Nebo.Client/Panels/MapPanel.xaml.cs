@@ -19,6 +19,21 @@ public partial class MapPanel : UserControl
     private readonly MapSettings _settings;
     private bool _viewPlaced;
     private Point? _pressAt;
+    /// <summary>Event tab: where a Ctrl+drag selection box started.</summary>
+    private Point? _eventBoxFrom;
+    /// <summary>Event tab: where the press that sets a new circle zone's centre was.</summary>
+    private Point? _zoneCirclePress;
+    /// <summary>Event tab: selected zones being moved (handle -1) or one zone's edge / corner being dragged.</summary>
+    private ZoneDrag? _zoneDrag;
+
+    private sealed class ZoneDrag
+    {
+        public required Point At { get; init; }
+        public required (double X, double Z) Start { get; init; }
+        public required int Handle { get; init; }
+        public required List<(Core.Event.EventZone Zone, double X, double Z, List<(double X, double Z)>? Verts)> From { get; init; }
+        public bool Moved { get; set; }
+    }
     private bool _initializing = true;
 
     public string ContentId { get; }
@@ -46,6 +61,7 @@ public partial class MapPanel : UserControl
     private readonly SymbolsSk _symbols = new();
     private readonly MeasureSk _measure = new();
     private readonly DtcSk _dtc = new();
+    private readonly EventSk _event = new();
     private readonly AreasSk _areas = new();
     /// <summary>A right press finished an area: its release opens no menu.</summary>
     private bool _swallowRightUp;
@@ -68,7 +84,7 @@ public partial class MapPanel : UserControl
         DiagramsBox.Visibility = airfieldView ? Visibility.Visible : Visibility.Collapsed;
 
         foreach (var layer in new MapLayer[] { _scopeRelief, _scopeFeatures, _scope, _esri, _dcsMap, _mgrs, _charts, _satellite,
-                     _dim, _theatre, _airfields, _foothold, _targets, _areas, _srsCoverage, _gci, _symbols, _dtc, _measure })
+                     _dim, _theatre, _airfields, _foothold, _targets, _areas, _srsCoverage, _gci, _event, _symbols, _dtc, _measure })
             Surface.Add(layer);
         _gci.ShowMarks = _settings.ShowMarks;
         _gci.ShowDesignations = _settings.ShowDesignations;
@@ -111,6 +127,7 @@ public partial class MapPanel : UserControl
         TargetsBox.IsChecked = _settings.TargetZones;
         AirfieldsBox.IsChecked = _settings.ShowAirfields;
         DtcBox.IsChecked = _settings.ShowDtc;
+        EventBox.IsChecked = _settings.ShowEvent;
         DiagramsBox.IsChecked = _settings.ShowDiagrams;
         GridBox.IsChecked = _settings.ShowGrid;
         BrightnessSlider.Value = _settings.Brightness;
@@ -157,11 +174,21 @@ public partial class MapPanel : UserControl
         Srs.SrsCoverage.Instance.Changed += Surface.Invalidate;
         Dtc.DtcSession.Instance.Changed += Surface.Invalidate;
         Dtc.DtcSession.Instance.Changed += DtcCursor;
+        Event.EventSession.Instance.Changed += Surface.Invalidate;
+        Event.EventSession.Instance.Changed += DtcCursor;
+        Event.EventSession.Instance.FitRequested += FitEvent;
+        if (InDtc && Window.GetWindow(this) is { } eventWindow) eventWindow.PreviewKeyDown += EventKey;
+        if (InDtc)
+        {
+            // The Event map draws on the mission's theatre (kept on disk), whatever the server runs.
+            Surface.Ground = () => Event.EventSession.Instance.Ground;
+            Event.EventSession.Instance.Changed += EventGroundChanged;
+        }
         // The cartridge: edited in the DTC tab; elsewhere only shown, with the DTC filter.
-        DtcBox.Visibility = InDtc ? Visibility.Collapsed : Visibility.Visible;
+        DtcBox.Visibility = EventBox.Visibility = InDtc ? Visibility.Collapsed : Visibility.Visible;
         ApplyDtcFilter();
         DtcCursor();
-        _srsCoverage.Visible = !IsAirfieldView;  // the ATC tab's own airfield map stays clean
+        _srsCoverage.Visible = !IsAirfieldView && !InDtc;  // the ATC tab's own airfield map stays clean
         AppState.Store.NctrChanged += Surface.Invalidate;
         AppState.Store.DesignationsChanged += Surface.Invalidate;
         AppState.Tags.Changed += Surface.Invalidate;
@@ -220,6 +247,11 @@ public partial class MapPanel : UserControl
         Srs.SrsListen.Instance.TalkChanged -= Surface.Invalidate;
         Dtc.DtcSession.Instance.Changed -= Surface.Invalidate;
         Dtc.DtcSession.Instance.Changed -= DtcCursor;
+        Event.EventSession.Instance.Changed -= Surface.Invalidate;
+        Event.EventSession.Instance.Changed -= DtcCursor;
+        Event.EventSession.Instance.FitRequested -= FitEvent;
+        if (InDtc && Window.GetWindow(this) is { } eventWindow) eventWindow.PreviewKeyDown -= EventKey;
+        if (InDtc) Event.EventSession.Instance.Changed -= EventGroundChanged;
         AppState.Store.Changed -= OnPictureChanged;
         AppState.Store.SelectionChanged -= Surface.Invalidate;
         AppState.Store.TheatreChanged -= ApplyTheatreBounds;
@@ -290,7 +322,7 @@ public partial class MapPanel : UserControl
     // Training missions: the Targets box only shows while the mission has target zones.
     private void OnTargetsChanged()
     {
-        TargetsBox.Visibility = AppState.Store.HasTargets ? Visibility.Visible : Visibility.Collapsed;
+        TargetsBox.Visibility = AppState.Store.HasTargets && !InDtc ? Visibility.Visible : Visibility.Collapsed;
         Surface.Invalidate();
     }
 
@@ -324,9 +356,19 @@ public partial class MapPanel : UserControl
 
     /// <summary>Keeps the view on the DCS theatre: the centre cannot leave it and zooming out
     /// stops once the whole theatre is in view.</summary>
+    /// <summary>The theatre this map pans and zooms within (the Event map: the mission's).</summary>
+    private Core.Theatre? GroundTheatre => InDtc ? Event.EventSession.Instance.Ground.Theatre : AppState.Store.Theatre;
+    private Core.Theatre? _boundsFor;
+
+    private void EventGroundChanged()
+    {
+        if (!ReferenceEquals(GroundTheatre, _boundsFor)) ApplyTheatreBounds();
+    }
+
     private void ApplyTheatreBounds()
     {
-        if (AppState.Store.Theatre is not { } theatre) return;
+        if (GroundTheatre is not { } theatre) return;
+        _boundsFor = theatre;
         var pts = theatre.Border().Select(p => Mercator.FromLonLat(p.Lon, p.Lat)).ToList();
         double minX = pts.Min(p => p.X), minY = pts.Min(p => p.Y), maxX = pts.Max(p => p.X), maxY = pts.Max(p => p.Y);
         Nav.PanBounds = (minX, minY, maxX, maxY);
@@ -623,10 +665,74 @@ public partial class MapPanel : UserControl
         ApplyDtcFilter();
     }
 
+    /// <summary>A mission opened in the Event tab: its map shows the whole plan.</summary>
+    private void FitEvent()
+    {
+        if (!InDtc) return;
+        ApplyTheatreBounds();  // the mission's theatre may differ from the server's
+        if (Event.EventSession.Instance.Bounds() is { } b) Fit(b.Lat1, b.Lon1, b.Lat2, b.Lon2);
+    }
+
+    /// <summary>Event tab keys (not while typing): drawing a zone, Esc cancels and Enter closes a
+    /// polygon; Ctrl+Z undoes the last edit; Delete hides the selection, Esc clears it.</summary>
+    private void EventKey(object sender, KeyEventArgs e)
+    {
+        var ev = Event.EventSession.Instance;
+        if (!IsVisible || Keyboard.FocusedElement is System.Windows.Controls.Primitives.TextBoxBase) return;
+        if (ev.Tool != Event.EventSession.ZoneTool.None)
+        {
+            if (e.Key == Key.Escape)
+            {
+                CancelZoneDraw();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Enter && ev.Tool == Event.EventSession.ZoneTool.Polygon)
+            {
+                FinishZonePolygon();
+                e.Handled = true;
+            }
+            return;
+        }
+        if (e.Key == Key.Z && Keyboard.Modifiers == ModifierKeys.Control && ev.CanUndo)
+        {
+            ev.Undo();
+            e.Handled = true;
+            return;
+        }
+        if (!ev.HasSelection) return;
+        if (e.Key == Key.Delete && ev.Editable)
+        {
+            ev.HideSelected();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape)
+        {
+            ev.ClearSelection();
+            e.Handled = true;
+        }
+    }
+
+    private void EventBox_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+        _settings.ShowEvent = EventBox.IsChecked == true;
+        ApplyDtcFilter();
+    }
+
     private void ApplyDtcFilter()
     {
         _dtc.ReadOnly = !InDtc;
         _dtc.Visible = InDtc || _settings.ShowDtc;
+        // The event plan: always in the Event tab; on other maps with the Event filter.
+        _event.InEventTab = InDtc;
+        _event.Visible = InDtc || _settings.ShowEvent;
+        if (InDtc)
+        {
+            // The Event tab's map is the terrain and the plan only: nothing from a live mission
+            // (Foothold zones, targets, airfields, tracks, SRS coverage), connected or not.
+            _foothold.Visible = _targets.Visible = _airfields.Visible = _srsCoverage.Visible = _gci.Visible = _symbols.Visible = _areas.Visible = false;
+            FootholdBox.Visibility = TargetsBox.Visibility = AirfieldsBox.Visibility = Visibility.Collapsed;
+        }
         Surface.Invalidate();
     }
 
@@ -1708,6 +1814,23 @@ public partial class MapPanel : UserControl
             _symbols.HoverIds = hover;
             _symbols.Invalidate();
         }
+        if (InDtc && Event.EventSession.Instance.Tool != Event.EventSession.ZoneTool.None && EventXz(p) is { } pointer)
+        {
+            Event.EventSession.Instance.DraftPointer = pointer;
+            Surface.Invalidate();
+            return;
+        }
+        if (_zoneDrag is { } zd)
+        {
+            ZoneDragTo(zd, p);
+            return;
+        }
+        if (_eventBoxFrom is { } boxFrom)
+        {
+            _event.Box = new SkiaSharp.SKRect((float)Math.Min(boxFrom.X, p.X), (float)Math.Min(boxFrom.Y, p.Y), (float)Math.Max(boxFrom.X, p.X), (float)Math.Max(boxFrom.Y, p.Y));
+            Surface.Invalidate();
+            return;
+        }
         if (_blockDrag is { } bd)
         {
             var d = p - bd.At;
@@ -1826,9 +1949,22 @@ public partial class MapPanel : UserControl
             e.Handled = true;
             return;
         }
+        if (InDtc && EventZoneMouseDown(e))
+        {
+            e.Handled = true;  // a zone drawn or dragged: no pan, no selection
+            return;
+        }
         if (InDtc && DtcMouseDown(e.GetPosition(MapArea)))
         {
             e.Handled = true;  // no pan, no track selection
+            return;
+        }
+        if (InDtc && Event.EventSession.Instance.Editable && (Keyboard.Modifiers & ModifierKeys.Control) != 0)
+        {
+            // Ctrl+drag: a box selecting the event's objects (a Ctrl+click toggles one).
+            _eventBoxFrom = e.GetPosition(MapArea);
+            MapArea.CaptureMouse();
+            e.Handled = true;
             return;
         }
         if (!InDtc && _symbols.HitBlock(e.GetPosition(MapArea).X, e.GetPosition(MapArea).Y) is { } block)
@@ -1912,6 +2048,46 @@ public partial class MapPanel : UserControl
         if (MessageTrayView.Contains(e.OriginalSource)) return;  // the tray's cards take their own clicks
         var at = e.GetPosition(MapArea);
         if (RwrCanvas.IsVisible) return;
+        if (_zoneCirclePress is { } circleAt)
+        {
+            _zoneCirclePress = null;
+            MapArea.ReleaseMouseCapture();
+            FinishZoneCircle(circleAt, at);
+            e.Handled = true;
+            return;
+        }
+        if (_zoneDrag is { } drag)
+        {
+            _zoneDrag = null;
+            MapArea.ReleaseMouseCapture();
+            var ev = Event.EventSession.Instance;
+            if (drag.Moved) ev.Edited();
+            // A click without moving picks what is under it, as anywhere on the Event map.
+            else if (Map.Gpu.EventSk.HitTest(Nav.View, at.X, at.Y) is { } hit) ev.Select(hit.Units, hit.Zone is { } z ? [z] : [], add: false);
+            else ev.ClearSelection();
+            e.Handled = true;
+            return;
+        }
+        if (_eventBoxFrom is { } boxFrom)
+        {
+            _eventBoxFrom = null;
+            _event.Box = null;
+            MapArea.ReleaseMouseCapture();
+            var ev = Event.EventSession.Instance;
+            if ((at - boxFrom).Length < 4)
+            {
+                if (Map.Gpu.EventSk.HitTest(Nav.View, at.X, at.Y) is { } one) ev.Toggle(one.Units, one.Zone);
+            }
+            else
+            {
+                var box = new SkiaSharp.SKRect((float)Math.Min(boxFrom.X, at.X), (float)Math.Min(boxFrom.Y, at.Y), (float)Math.Max(boxFrom.X, at.X), (float)Math.Max(boxFrom.Y, at.Y));
+                var (units, zones) = Map.Gpu.EventSk.InBox(Nav.View, box);
+                ev.Select(units, zones, add: true);
+            }
+            Surface.Invalidate();
+            e.Handled = true;
+            return;
+        }
         if (_blockDrag is { } bd)
         {
             _blockDrag = null;
@@ -1941,6 +2117,13 @@ public partial class MapPanel : UserControl
             e.Handled = true;
             return;
         }
+        if (InDtc && Event.EventSession.Instance.Editable && _pressAt is { } evAt && (at - evAt).Length < 4)
+        {
+            // A click picks a group (or zone) alone; on empty map it clears the selection.
+            var ev = Event.EventSession.Instance;
+            if (Map.Gpu.EventSk.HitTest(Nav.View, at.X, at.Y) is { } hit) ev.Select(hit.Units, hit.Zone is { } z ? [z] : [], add: false);
+            else ev.ClearSelection();
+        }
         if (_pressAt is { } p && (at - p).Length < 4)
         {
             // A track wins over the zone around it.
@@ -1956,7 +2139,8 @@ public partial class MapPanel : UserControl
     // ---- DTC tab: place, select and drag the cartridge's waypoints --------------------------
 
     /// <summary>Delete mode shows on the DTC map's pointer (and in its banner, DtcSk).</summary>
-    private void DtcCursor() => MapArea.Cursor = InDtc && Dtc.DtcSession.Instance.DeleteMode ? Cursors.Cross : null;
+    private void DtcCursor() => MapArea.Cursor =
+        InDtc && (Dtc.DtcSession.Instance.DeleteMode || Event.EventSession.Instance.Tool != Event.EventSession.ZoneTool.None) ? Cursors.Cross : null;
 
     /// <summary>A screen point (DIPs) as DCS map metres (x north, z east), or null without a theatre.</summary>
     private (double X, double Z)? MapXz(Point p)
@@ -1964,6 +2148,133 @@ public partial class MapPanel : UserControl
         if (!Nav.IsValid || AppState.Store.Theatre is not { } theatre) return null;
         var (lat, lon) = Nav.View.ToLatLon(p.X, p.Y);
         return theatre.FromLatLon(lat, lon);
+    }
+
+    /// <summary>A screen point (DIPs) as DCS metres on the Event plan's theatre (which may not be
+    /// the server's), or null without one.</summary>
+    private (double X, double Z)? EventXz(Point p)
+    {
+        if (!Nav.IsValid || Event.EventSession.Instance.Theatre is not { } theatre) return null;
+        var (lat, lon) = Nav.View.ToLatLon(p.X, p.Y);
+        return theatre.FromLatLon(lat, lon);
+    }
+
+    private Point EventScreen((double X, double Z) xz)
+    {
+        var (lat, lon) = Event.EventSession.Instance.Theatre!.ToLatLon(xz.X, xz.Z);
+        var (x, y) = Nav.View.ToScreenLonLat(lon, lat);
+        return new Point(x, y);
+    }
+
+    /// <summary>A left press on the Event map for zones (mission maker only). Drawing a circle:
+    /// the press is the centre, the release the edge. Drawing a polygon: each click a corner; a
+    /// click on the first corner or a double-click closes it. Otherwise, a press on a handle of
+    /// the one selected zone drags it, a press inside a selected zone moves the selected zones.
+    /// False elsewhere (the map pans, the click selects).</summary>
+    private bool EventZoneMouseDown(MouseButtonEventArgs e)
+    {
+        var ev = Event.EventSession.Instance;
+        if (!ev.Editable || ev.Plan is not { } plan) return false;
+        var p = e.GetPosition(MapArea);
+        if (ev.Tool != Event.EventSession.ZoneTool.None)
+        {
+            if (EventXz(p) is not { } xz) return true;
+            if (ev.Tool == Event.EventSession.ZoneTool.Circle)
+            {
+                ev.Draft.Clear();
+                ev.Draft.Add(xz);
+                ev.DraftPointer = xz;
+                _zoneCirclePress = p;
+                MapArea.CaptureMouse();
+                Surface.Invalidate();
+                return true;
+            }
+            if (ev.Draft.Count >= 3 && ((EventScreen(ev.Draft[0]) - p).Length <= 10 || e.ClickCount == 2))
+            {
+                FinishZonePolygon();
+                return true;
+            }
+            if (ev.Draft.Count < 100) ev.Draft.Add(xz);
+            Surface.Invalidate();
+            return true;
+        }
+        if ((Keyboard.Modifiers & ModifierKeys.Control) != 0 || EventXz(p) is not { } start) return false;
+        var handle = ev.SingleZone is { } one ? Map.Gpu.EventSk.HitHandle(Nav.View, one, p.X, p.Y) : -1;
+        List<Core.Event.EventZone> zones;
+        if (handle >= 0) zones = [ev.SingleZone!];
+        else if (Map.Gpu.EventSk.HitTest(Nav.View, p.X, p.Y) is { Units.Count: 0, Zone: { } hit } && ev.SelectedZones.Contains(hit))
+            zones = plan.Zones.Where(ev.SelectedZones.Contains).ToList();
+        else return false;
+        _zoneDrag = new ZoneDrag
+        {
+            At = p, Start = start, Handle = handle,
+            From = zones.Select(z => (z, z.X, z.Z, z.Verts?.ToList())).ToList(),
+        };
+        MapArea.CaptureMouse();
+        return true;
+    }
+
+    /// <summary>A zone drag follows the pointer: the selected zones move, or the circle's radius /
+    /// the polygon's corner goes where the pointer is. The plan is kept for undo once it moves.</summary>
+    private void ZoneDragTo(ZoneDrag drag, Point p)
+    {
+        if (EventXz(p) is not { } to) return;
+        if (!drag.Moved)
+        {
+            if ((p - drag.At).Length < 3) return;
+            drag.Moved = true;
+            Event.EventSession.Instance.Snapshot();
+        }
+        var (dx, dz) = (to.X - drag.Start.X, to.Z - drag.Start.Z);
+        foreach (var (z, x, zz, verts) in drag.From)
+        {
+            if (drag.Handle < 0)
+            {
+                z.X = x + dx;
+                z.Z = zz + dz;
+                if (verts is not null && z.Verts is { } v)
+                    for (var i = 0; i < v.Count && i < verts.Count; i++) v[i] = (verts[i].X + dx, verts[i].Z + dz);
+            }
+            else if (z.IsPolygon) z.Verts![drag.Handle] = to;
+            else z.Radius = Math.Max(100, Math.Sqrt((to.X - z.X) * (to.X - z.X) + (to.Z - z.Z) * (to.Z - z.Z)));
+        }
+        Surface.Invalidate();  // the panel catches up at the release
+    }
+
+    /// <summary>The circle's release: its edge (a click without dragging: 5 NM).</summary>
+    private void FinishZoneCircle(Point pressAt, Point releaseAt)
+    {
+        var ev = Event.EventSession.Instance;
+        if (ev.Draft.Count == 0 || EventXz(releaseAt) is not { } edge) return;
+        var c = ev.Draft[0];
+        var r = (releaseAt - pressAt).Length < 4 ? 5 * 1852.0 : Math.Sqrt((edge.X - c.X) * (edge.X - c.X) + (edge.Z - c.Z) * (edge.Z - c.Z));
+        ev.AddZone(new Core.Event.EventZone { Name = "", X = c.X, Z = c.Z, Radius = Math.Max(100, r) });
+    }
+
+    /// <summary>The polygon is closed (3 corners or more), else drawing it is given up.</summary>
+    private void FinishZonePolygon()
+    {
+        var ev = Event.EventSession.Instance;
+        if (ev.Draft.Count < 3)
+        {
+            CancelZoneDraw();
+            return;
+        }
+        var corners = ev.Draft.ToList();
+        ev.AddZone(new Core.Event.EventZone
+        {
+            Name = "", Verts = corners, X = corners.Average(v => v.X), Z = corners.Average(v => v.Z),
+        });
+    }
+
+    private void CancelZoneDraw()
+    {
+        if (_zoneCirclePress is not null)
+        {
+            _zoneCirclePress = null;
+            MapArea.ReleaseMouseCapture();
+        }
+        Event.EventSession.Instance.CancelZone();
     }
 
     /// <summary>A left press in the DTC tab on a waypoint, GPS waypoint or SA object: with Ctrl or

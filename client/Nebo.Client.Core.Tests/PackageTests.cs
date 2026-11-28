@@ -5,21 +5,44 @@ namespace Nebo.Client.Core.Tests;
 public class PackageTests
 {
     [Fact]
-    public void Four_packages_on_channels_7_to_10()
+    public void Six_packages_with_their_own_colours()
     {
         var book = new PackageBook();
-        Assert.Equal(4, book.All.Count);
-        Assert.Equal([7, 8, 9, 10], book.All.Select(p => p.Radio));
-        Assert.Equal(["P1", "P2", "P3", "P4"], book.All.Select(p => p.Tag));
+        Assert.Equal(6, book.All.Count);
+        Assert.Equal(["P1", "P2", "P3", "P4", "P5", "P6"], book.All.Select(p => p.Tag));
+        Assert.Equal(6, book.All.Select(p => p.Color).Distinct().Count());
+        Assert.All(book.All, p => Assert.NotNull(PackagePalette.Normal(p.Color)));
+        Assert.Equal("#FF5CE1", PackagePalette.Normal("#ff5ce1"));
+        Assert.Null(PackagePalette.Normal("#123456"));
+        Assert.Equal(((byte)0x2E, (byte)0xE6, (byte)0xD6), PackagePalette.Rgb("#2EE6D6"));
     }
 
     [Fact]
-    public void Channel_plan()
+    public void Channels_start_free_and_take_the_roles_given()
     {
-        Assert.Equal([1, 2, 3], ChannelPlan.Free);
-        Assert.Equal(["", "", "", "ATC", "ATC", "ATC", "P1", "P2", "P3", "P4"], Enumerable.Range(1, 10).Select(ChannelPlan.Role));
-        Assert.Equal(3, ChannelPlan.PackageOf(9));
-        Assert.Equal(0, ChannelPlan.PackageOf(6));
+        var plan = new ChannelPlan();
+        Assert.Equal(Enumerable.Range(1, 10), plan.FreeChannels);
+        Assert.Null(plan.ForPackage(1));
+
+        plan.SetRole(3, "ATC");
+        plan.SetRole(8, "ATC");
+        plan.SetRole(1, "P5");
+        Assert.Equal([3, 8], plan.AtcChannels);
+        Assert.Equal(1, plan.ForPackage(5));
+        Assert.Equal(5, plan.PackageOf(1));
+        Assert.Equal(0, plan.PackageOf(3));
+
+        // A package has one channel: giving it another frees the first.
+        plan.SetRole(10, "P5");
+        Assert.Equal(10, plan.ForPackage(5));
+        Assert.Equal("", plan.Role(1));
+
+        // Unknown roles are free; saved roles come back, a doubled package keeps its first channel.
+        plan.SetRole(2, "P9");
+        Assert.Equal("", plan.Role(2));
+        plan.Load(["P2", "ATC", "P2", null, "junk"]);
+        Assert.Equal(["P2", "ATC", "", "", "", "", "", "", "", ""], Enumerable.Range(1, 10).Select(plan.Role));
+        Assert.Equal(["P2", "ATC", "", "", "", "", "", "", "", ""], plan.Save());
     }
 
     [Fact]

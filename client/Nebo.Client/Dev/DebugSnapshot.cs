@@ -20,6 +20,39 @@ public static class DebugSnapshot
     public static bool Persist => AppPaths.CustomHome;
 
     /// <summary>"…+q" modes: for a minute, every 2 s, queue whatever the runway queue suggests.</summary>
+    /// <summary>"+s": the stack filled for a look: the first DCS group of airborne own carrier
+    /// aircraft becomes package 1 and goes in through the package path; every other one is added
+    /// to the carrier's queue by itself (so it groups by DCS group).</summary>
+    private static async Task FillStack()
+    {
+        for (var i = 0; i < 20; i++)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(2));
+            if (AppState.AtcCarrierId is not { } carrier) continue;
+            var air = AppState.Store.Tracks.Select(t => t.Unit)
+                .Where(u => !u.Detected && Core.Marshal.CarrierCapable(u.Type) && ((u.Spd ?? 0) >= 40 || (u.Alt ?? 0) >= 60)).ToList();
+            if (air.Count == 0) continue;
+            var key = Core.RunwayQueues.CarrierKey(carrier);
+            var first = air[0].Group;
+            var package = AppState.Packages[1];
+            package.Name = "Hunters";
+            Map.Gpu.MapSurface.Log($"snapshot stack: {air.Count} aircraft: {string.Join(", ", air.Select(u => u.Group))}");
+            try
+            {
+                foreach (var u in air)
+                {
+                    if (u.Group == first && first is not null) AppState.Packages.Add(1, u.Id);
+                    AppState.Queues.Add(key, u.Id, Core.QueueKind.Arrival);
+                }
+            }
+            catch (Exception ex)
+            {
+                Map.Gpu.MapSurface.Log($"snapshot stack: {ex}");
+            }
+            return;
+        }
+    }
+
     private static async Task QueueSuggested(AtcPanel atc)
     {
         for (var i = 0; i < 30; i++)
@@ -72,9 +105,19 @@ public static class DebugSnapshot
                 await Task.Delay(TimeSpan.FromSeconds(3));
                 Srs.SrsChannels.Set(1, 251.0);
                 Srs.SrsChannels.Set(2, 124.5);
-                Srs.SrsChannels.Set(Core.ChannelPlan.Atc, 250.6);
-                Srs.SrsChannels.Set(Core.ChannelPlan.ForPackage(1), 262.5);
+                Srs.SrsChannels.AssignRole(5, Core.ChannelPlan.Atc);
+                Srs.SrsChannels.AssignRole(6, Core.ChannelPlan.PackageRole(1));
+                Srs.SrsChannels.AssignRole(7, Core.ChannelPlan.PackageRole(5));
+                AppState.Packages[5].Color = Core.PackagePalette.Colors[8];
+                Srs.SrsChannels.Set(5, 250.6);
+                Srs.SrsChannels.Set(6, 262.5);
                 Srs.SrsChannels.Transmit(1);
+                // P1 moves to CH9: CH6 keeps 262.5 as its own; P5 has no frequency yet.
+                Srs.SrsChannels.AssignRole(9, Core.ChannelPlan.PackageRole(1));
+                AppState.Packages.Edited();
+                zoomReport.Add($"srstab roles: {string.Join(" ", Enumerable.Range(1, Core.ChannelPlan.Count).Select(c => $"{c}={AppState.Channels.Role(c)}{(Srs.SrsChannels.IsFm(c) ? "/FM" : "")}:{Srs.SrsChannels.Mhz(c):0.000}"))}; " +
+                    $"P1 on CH{AppState.Channels.ForPackage(1)} {AppState.Packages[1].Mhz:0.000}; P5 colour {AppState.Packages[5].Color}");
+                window.ShowPackages();
                 if (mode.Split(':') is [_, var who])
                 {
                     Panels.SrsPanel.DebugListenName = who;
@@ -166,6 +209,119 @@ public static class DebugSnapshot
                 await Task.Delay(TimeSpan.FromSeconds(3));
                 zoomReport.Add($"packages: {own.Count} aircraft packaged; panel {panel?.GetType().Name ?? "null"} loaded={panel?.IsLoaded} " +
                     $"{panel?.ActualWidth:0}x{panel?.ActualHeight:0} in {(panel is null ? "-" : Window.GetWindow(panel)?.GetType().Name)}");
+            }
+            else if (mode.StartsWith("eventgci:"))
+            {
+                // The controller's side: a mission saved as an event file (author, date), opened
+                // read-only, two flights put into packages 1 and 3 (P3's route switched off),
+                // opened again to see the picks come back, the kneeboard viewer on the first page.
+                MainWindow.OpenWorkspace(MainWindow.DtcPreset);
+                await Task.Delay(TimeSpan.FromSeconds(4));
+                var ev = Event.EventSession.Instance;
+                try
+                {
+                    ev.OpenMission(mode["eventgci:".Length..]);
+                    foreach (var u in ev.Plan!.Groups.SelectMany(g => g.Units)) u.Visible = true;
+                    ev.Edited();
+                    var file = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "nebo-snapshot.nebo-event");
+                    ev.SaveEvent(file);
+                    ev.OpenEvent(file);
+                    var p = ev.Plan!;
+                    var flights = p.Groups.Where(g => g.IsFlight && g.Route.Count > 1).Take(2).ToList();
+                    ev.AssignPackage([flights[0]], 1);
+                    ev.AssignPackage([flights[1]], 3);
+                    AppState.Packages[3].ShowRoute = false;
+                    AppState.Packages.Edited();
+                    ev.OpenEvent(file);  // the picks come back from the settings
+                    var back = ev.Plan!.Groups.Where(g => flights.Any(f => f.Id == g.Id)).Select(g => $"{g.Callsign}=P{g.Package}");
+                    zoomReport.Add($"eventgci: editable {ev.Editable}, author '{ev.Plan.Author}', saved {ev.Plan.SavedAt:HH:mm}Z; picks after reopen {string.Join(",", back)}; " +
+                        $"theatre {(ev.Theatre is null ? "MISSING" : "ok")}");
+                    window.ShowPackages();
+                    if (ev.Plan.Kneeboards.Count > 0)
+                    {
+                        Event.KneeboardWindow.Show(window, ev.Plan.Kneeboards, ev.Plan.Kneeboards[0]);
+                        await Task.Delay(TimeSpan.FromSeconds(1));
+                        zoomReport.Add($"eventgci kneeboard: {Event.KneeboardWindow.DebugState}");
+                        Event.KneeboardWindow.CloseIfOpen();
+                    }
+                }
+                catch (Exception ex) { zoomReport.Add($"eventgci: FAILED {ex.GetType().Name}: {ex.Message}"); }
+            }
+            else if (mode.StartsWith("eventedit:"))
+            {
+                // The Event tab's edits through the session as the panel and map make them: two
+                // flights in packages, a drawn circle (selected: its handle shows) and a polygon in
+                // green, an undone hide, and a polygon half drawn; what came out into status.txt.
+                MainWindow.OpenWorkspace(MainWindow.DtcPreset);
+                await Task.Delay(TimeSpan.FromSeconds(4));
+                var ev = Event.EventSession.Instance;
+                try
+                {
+                    ev.OpenMission(mode["eventedit:".Length..]);
+                    var p = ev.Plan!;
+                    var flights = p.Groups.Where(g => g.IsFlight && g.Route.Count > 1).Take(2).ToList();
+                    for (var f = 0; f < flights.Count; f++) ev.SetPackage([flights[f]], f + 1);
+                    var (ax, az) = flights.Count > 0 ? flights[0].Anchor : (p.Zones.FirstOrDefault()?.X ?? 0, p.Zones.FirstOrDefault()?.Z ?? 0);
+                    ev.AddZone(new Core.Event.EventZone { Name = "", X = ax + 30_000, Z = az + 30_000, Radius = 15_000 });
+                    var circle = ev.SingleZone;
+                    ev.AddZone(new Core.Event.EventZone
+                    {
+                        Name = "Kill box", Verts = [(ax - 20_000, az + 50_000), (ax - 20_000, az + 90_000), (ax - 50_000, az + 80_000), (ax - 45_000, az + 45_000)],
+                        X = ax - 34_000, Z = az + 66_000,
+                    });
+                    ev.Edit(() => ev.SingleZone!.Color = "green");
+                    var before = p.Zones.Count(z => z.Visible);
+                    ev.Select([], p.Zones.Where(z => z.FromMission).Take(3), add: false);
+                    ev.HideSelected();
+                    var hidden = p.Zones.Count(z => z.Visible);
+                    ev.Undo();
+                    var back = p.Zones.Count(z => z.Visible);
+                    if (circle is not null) ev.Select([], [circle], add: false);
+                    ev.StartZone(Event.EventSession.ZoneTool.Polygon);
+                    ev.Draft.AddRange([(ax + 10_000, az - 40_000), (ax + 30_000, az - 20_000)]);
+                    ev.DraftPointer = (ax - 5_000, az - 15_000);
+                    ev.Edited();
+                    if (Descendants(window).OfType<MapPanel>().FirstOrDefault(m => m.IsVisible) is { } map && ev.Theatre is { } th)
+                    {
+                        string At(double x, double z)
+                        {
+                            var (lat, lon) = th.ToLatLon(x, z);
+                            var (sx, sy) = map.DebugScreen(lat, lon);
+                            return $"{sx:0},{sy:0}";
+                        }
+                        // Zoomed on the drawn zones, the pointer kept on the draft (the real mouse may sit over the window).
+                        var (la1, lo1) = th.ToLatLon(ax - 60_000, az - 50_000);
+                        var (la2, lo2) = th.ToLatLon(ax + 55_000, az + 100_000);
+                        map.Fit(Math.Min(la1, la2), Math.Min(lo1, lo2), Math.Max(la1, la2), Math.Max(lo1, lo2));
+                        ev.DraftPointer = (ax - 5_000, az - 15_000);
+                        ev.Edited();
+                        zoomReport.Add($"eventedit screen: anchor {At(ax, az)} circle {(circle is null ? "-" : At(circle.X, circle.Z))} r {circle?.Radius:0} " +
+                            $"draft {string.Join(" ", ev.Draft.Select(d => At(d.X, d.Z)))} pointer {At(ev.DraftPointer!.Value.X, ev.DraftPointer.Value.Z)}");
+                    }
+                    zoomReport.Add($"eventedit: packages {string.Join(",", flights.Select(f => $"{f.Callsign}=P{f.Package}"))}; " +
+                        $"zones drawn {p.Zones.Count(z => !z.FromMission)} ({string.Join(", ", p.Zones.Where(z => !z.FromMission).Select(z => $"{z.Name}/{z.Color}"))}); " +
+                        $"hide 3 + undo: {before} -> {hidden} -> {back}; undo left {ev.CanUndo}; tool {ev.Tool} {ev.Draft.Count} corners; " +
+                        $"theatre {(ev.Theatre is null ? "MISSING" : "ok")}");
+                }
+                catch (Exception ex) { zoomReport.Add($"eventedit: FAILED {ex.GetType().Name}: {ex.Message}"); }
+            }
+            else if (mode.StartsWith("event:"))
+            {
+                // The Event tab with a mission opened ("event:<path to .miz>"); what it read into status.txt.
+                MainWindow.OpenWorkspace(MainWindow.DtcPreset);
+                await Task.Delay(TimeSpan.FromSeconds(4));
+                var ev = Event.EventSession.Instance;
+                try
+                {
+                    ev.OpenMission(mode["event:".Length..]);
+                    var p = ev.Plan!;
+                    // Objects start hidden: show them all for the picture (SAM rings, marks).
+                    foreach (var u in p.Groups.SelectMany(g => g.Units)) u.Visible = true;
+                    ev.Edited();
+                    zoomReport.Add($"event: {p.Name} {p.Theatre} {p.Groups.Count(g => g.IsFlight)} flights, {p.Groups.Count(g => !g.IsFlight)} object groups, " +
+                        $"{p.Zones.Count} zones, {p.Kneeboards.Count} kneeboards; theatre {(ev.Theatre is null ? "MISSING: " + ev.TheatreProblem : "ok")}");
+                }
+                catch (Exception ex) { zoomReport.Add($"event: FAILED {ex.GetType().Name}: {ex.Message}"); }
             }
             else if (mode == "dtc:viper")
             {
@@ -303,6 +459,11 @@ public static class DebugSnapshot
                     {
                         name = name[..^2];
                         _ = QueueSuggested(atc);
+                    }
+                    if (name.EndsWith("+s"))
+                    {
+                        name = name[..^2];
+                        _ = FillStack();
                     }
                     if (name.Split('@') is [var n, var nm] && double.TryParse(nm, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var range))
                     {
